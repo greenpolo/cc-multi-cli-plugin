@@ -172,20 +172,17 @@ try {
   );
   assert.equal(inits[1]?.agent, agent, 'Continuation dropped the agent');
   assert(text(second).includes(signature), 'The continued agent stopped following its body');
-  // A custom agent keeps agy's full toolset; Claude's rules, not the agent file, limit it.
+  // agy gives an agent without a tool list read-only tools; its `init` toolset does not show it.
   assert.equal(
     (await readFile(path.join(cwd, target), 'utf8')).trim(),
     nonce,
     'The custom agent could not write',
   );
 
-  const agentTools = new Set(inits[0]?.tools);
   const plain = await turn(`live/plain/${randomUUID()}`, ask, plainContext);
   assert.equal(agentFlags[2], undefined, 'A plain worker must keep agy’s own prompt');
   assert(!text(plain).includes(codeword), 'A plain worker saw the custom agent’s body');
   assert(!text(plain).includes(signature), 'A plain worker followed the custom agent’s body');
-  const missing = (inits[2]?.tools ?? []).filter((tool) => !agentTools.has(tool));
-  assert.deepEqual(missing, [], `The custom agent lacks agy tools: ${missing.join(', ')}`);
   console.log(
     `PASS: custom agent body replaced agy's prompt (agent ${agent}, init agents ${inits.map((init) => String(init.agent)).join(', ')}).`,
   );
