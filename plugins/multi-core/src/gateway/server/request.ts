@@ -227,6 +227,7 @@ export function authorizeRequest(
       '/multi/mod/worker',
       '/multi/mod/worker-model',
       '/multi/mod/mode',
+      '/multi/mod/models',
       '/multi/mod/policy',
       '/multi/mod/offer',
       '/multi/mod/telemetry',

@@ -73,12 +73,11 @@ models, and the models `agy` and `grok` advertise. To add one model to that, run
 `/multi-core:setup --models +multi/zen/glm-5.2`; `--cursor-models`, `--zen-models`,
 `--antigravity-models` and `--grok-models` print the IDs.
 
-Each connected provider gets exactly one Agent-tool worker type (`OpenAI`,
-`Zen`, `Cursor`, `Antigravity`, `Grok`), and a type's
-models are exactly its provider's rows in this selection: the Agent tool's
-`model` parameter names one of them, as a short id (`kimi-k3`) or the full
-`multi/zen/kimi-k3` id. A model absent from the selection is refused when a
-worker requests it; add it to `--models` and relaunch to make it selectable.
+Any agent type, built-in or your own, runs on one of these models when the Agent tool's
+`model` parameter names it, as a short id (`kimi-k3`) or the full `multi/zen/kimi-k3`
+id; the provider that owns the model runs the worker. A model absent from the selection
+is refused when a worker requests it; add it to `--models` and relaunch to make it
+selectable.
 
 ## Connect accounts
 
@@ -98,8 +97,7 @@ and enabled providers; it does not authenticate accounts or run inference.
 
 Setup also prepares the Claude desktop app's Code tab, which runs no launcher: there
 Multi's mod starts the gateway with each new session, so `/model` rows and workers work
-as in `claude-multi`. Workers show as `multi-core:OpenAI` and so on, because Claude Code
-names agents a plugin registers after the plugin. Start a new desktop session after setup.
+as in `claude-multi`. Start a new desktop session after setup.
 
 Setup writes two entries to `~/.claude/settings.json`, and `multi uninstall` restores both:
 

@@ -31,7 +31,7 @@ const marker = 'FRONT_DOOR_WORKER_OK';
 const prompt = [
   'Do exactly two things, then reply with both outputs and nothing else.',
   '1. Run this Bash command yourself: echo "proxy=[$HTTPS_PROXY|$https_proxy] ca=[$NODE_EXTRA_CA_CERTS]"',
-  `2. Use the OpenAI agent type to run the Bash command \`echo ${marker}\` and report its output.`,
+  `2. Use the general-purpose agent type with model gpt-6-astra to run the Bash command \`echo ${marker}\` and report its output.`,
 ].join('\n');
 console.log(`Artifacts: ${cwd}`);
 const child = spawn(

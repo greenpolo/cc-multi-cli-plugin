@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { terminateProcessTree } from '../../plugins/multi-core/src/gateway/util/process-tree.ts';
-import { MODELS, OPENAI_WORKER_EFFORT } from '../../plugins/multi-openai/src/models.ts';
+import { MODELS } from '../../plugins/multi-openai/src/models.ts';
 import { isolatedEnvironment } from './environment.ts';
 
 const args = process.argv.slice(2);
@@ -112,7 +112,7 @@ try {
       debugFile,
     ];
     if (!item.worker && item.name !== 'sonnet') {
-      cliArgs.push('--effort', OPENAI_WORKER_EFFORT);
+      cliArgs.push('--effort', 'medium');
     }
     const child = spawn(process.execPath, [launcher, ...cliArgs], {
       cwd,

@@ -61,7 +61,7 @@ policy checks. Cancellation reaches the native SDK run.
 | Any other mode | Native agent mode, run as Bypass: the SDK's own Auto review stays off. Explicit tool restrictions and SDK sandbox settings still apply. |
 
 Modes apply at prompt boundaries. Worker modes inherit from the parent and the
-worker type's definition. Settings, plugin policies, tool lists, and managed
+agent type's definition. Settings, plugin policies, tool lists, and managed
 policy are admitted per operating system; see [docs/permissions.md](permissions.md).
 Ask rules, sandbox settings and argument-specific
 deny rules have no SDK form and are skipped with a one-line notice. The SDK runs with

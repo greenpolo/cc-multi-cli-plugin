@@ -3,12 +3,12 @@ import path from 'node:path';
 import { setBounded } from '../util/bounded.ts';
 import type { WorkerPermissions } from './agent-definitions.ts';
 import { mergePermissions } from './harness-settings.ts';
-import { harnessProvider, workerTypeName } from './provider.ts';
+import { harnessProvider } from './provider.ts';
 import {
   isClaudeAlias,
+  modelGuidance,
   type ResolvedWorker,
   resolveProviderModel,
-  resolveWorker,
   type WorkerCatalog,
 } from './worker-catalog.ts';
 
@@ -66,7 +66,7 @@ export class PermissionModes {
   private readonly loading = new Map<string, Promise<void>>();
   private readonly definitions: (cwd: string) => Promise<Record<string, WorkerPermissions>>;
   private readonly platform: NodeJS.Platform;
-  /** The provider worker types, whose Agent-call `model` is resolved here. */
+  /** The providers' worker models, which an Agent call's `model` is resolved against. */
   private readonly workerCatalog: WorkerCatalog;
 
   constructor(
@@ -107,11 +107,6 @@ export class PermissionModes {
     return load;
   }
 
-  offered(cwd: string, type: string): boolean {
-    const catalog = this.catalogs.get(cwd);
-    return Boolean(catalog && Object.hasOwn(catalog, workerTypeName(type)));
-  }
-
   /** The prompt-boundary record: every provider reads the mode Claude Code is in from it. */
   recordSession(session: string, context: PermissionContext): void {
     remember(this.sessions, session, {
@@ -142,7 +137,6 @@ export class PermissionModes {
       tools: context.tools?.slice(),
       disallowedTools: context.disallowedTools?.slice(),
       instructions: context.instructions,
-      omitClaudeMd: context.omitClaudeMd,
     });
   }
 
@@ -151,7 +145,7 @@ export class PermissionModes {
    * that called it. The worker itself is recorded when Claude Code reports its start.
    */
   prepareWorker(session: string, input: Record<string, unknown>): void {
-    const type = workerTypeName(requiredString(input.subagentType, 'subagentType'));
+    const type = requiredString(input.subagentType, 'subagentType');
     const cwd = requiredString(input.cwd, 'cwd');
     const selection = this.workerSelection(input);
     const definition = input.fork === true ? {} : (this.catalogs.get(cwd)?.[type] ?? {});
@@ -171,25 +165,25 @@ export class PermissionModes {
       permissionMode: definition.permissionMode,
       // The worker's own agent body only; a parent's never passes down.
       instructions: definition.instructions,
-      omitClaudeMd: definition.omitClaudeMd,
     });
   }
 
   /**
-   * Classify from the catalog and pinned parent model, never from a worker name. A
-   * provider worker's model is the Agent call's `model` resolved against its catalog;
-   * an unknown or other provider's model throws with the provider's models named.
+   * Classify from the catalog and pinned parent model, never from a worker name. Agent
+   * types are Claude Code's own; a provider model the gateway took off the Agent call
+   * (`heldModel`) runs the type, built-in or custom, on the provider that owns it, with
+   * the type's own instructions, tools and mode. An unknown model throws with every
+   * provider's models named.
    */
   workerSelection(input: Record<string, unknown>): {
     model?: string;
     execution: WorkerExecution;
     known: boolean;
     worker?: ResolvedWorker;
-    custom?: boolean;
     routed?: boolean;
     routeError?: string;
   } {
-    const type = workerTypeName(requiredString(input.subagentType, 'subagentType'));
+    const type = requiredString(input.subagentType, 'subagentType');
     const cwd = requiredString(input.cwd, 'cwd');
     const explicit = input.model === undefined ? undefined : requiredString(input.model, 'model');
     const parent =
@@ -197,58 +191,34 @@ export class PermissionModes {
         ? undefined
         : requiredString(input.parentModel, 'parentModel');
     const definition = this.catalogs.get(cwd)?.[type];
+    const known = definition !== undefined;
     if (input.fork === true) {
       return { model: parent, execution: executionForModel(parent), known: true };
     }
-    if (Object.hasOwn(this.workerCatalog, type)) {
-      const worker = resolveWorker(this.workerCatalog, type, explicit);
-      return {
-        model: worker.model,
-        execution: executionForModel(worker.model),
-        known: definition !== undefined,
-        worker,
-      };
-    }
     if (input.heldModel === true && explicit !== undefined && !isClaudeAlias(explicit)) {
-      return this.heldSelection(type, explicit, definition);
+      try {
+        const worker = resolveProviderModel(this.workerCatalog, explicit);
+        return {
+          model: worker.model,
+          execution: executionForModel(worker.model),
+          known,
+          worker,
+          routed: true,
+        };
+      } catch (error) {
+        const routeError = error instanceof Error ? error.message : String(error);
+        return { execution: 'claude', known, routeError };
+      }
     }
     const fixed =
       definition?.model && definition.model !== 'inherit' ? definition.model : undefined;
     const model = fixed ?? (explicit === 'inherit' ? parent : explicit) ?? parent;
-    return {
-      model,
-      execution: executionForModel(model),
-      known: definition !== undefined,
-      ...(definition?.instructions === undefined ? {} : { custom: true }),
-    };
+    return { model, execution: executionForModel(model), known };
   }
 
-  /**
-   * A provider model the gateway took off an Agent call for a type that is not a provider
-   * worker. A custom agent type (one with a body of its own) runs on any provider: the
-   * model names the backend and the type's body, tools and mode go with it. Any other
-   * type is refused, as the Agent tool would refuse the model.
-   */
-  private heldSelection(type: string, model: string, definition: WorkerPermissions | undefined) {
-    const known = definition !== undefined;
-    if (definition?.instructions === undefined) {
-      const routeError = `Agent type ${type} has no agent file body to run on another provider; pass a Claude alias for model, or use a provider worker type for "${model}".`;
-      return { execution: 'claude' as const, known, routeError };
-    }
-    try {
-      const worker = resolveProviderModel(this.workerCatalog, model);
-      return {
-        model: worker.model,
-        execution: executionForModel(worker.model),
-        known,
-        worker,
-        custom: true,
-        routed: true,
-      };
-    } catch (error) {
-      const routeError = error instanceof Error ? error.message : String(error);
-      return { execution: 'claude' as const, known, custom: true, routeError };
-    }
+  /** The Agent tool's paragraph naming the models any agent type can run on. */
+  modelGuidance(): string {
+    return modelGuidance(this.workerCatalog);
   }
 
   private pruneSpawns() {
@@ -266,8 +236,7 @@ export class PermissionModes {
    * which matches its spawn. A start no Agent call announced (a Workflow's, say) runs
    * under its agent type's own rules and the session's record.
    */
-  startWorker(session: string, agent: string, registered: string, cwd: string): void {
-    const type = workerTypeName(registered);
+  startWorker(session: string, agent: string, type: string, cwd: string): void {
     this.pruneSpawns();
     const waiting = [...this.spawns].filter(
       ([key, value]) => JSON.parse(key)[0] === session && value.type === type,

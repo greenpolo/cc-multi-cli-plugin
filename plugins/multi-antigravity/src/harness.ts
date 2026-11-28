@@ -76,10 +76,7 @@ function modelEffort(model: AntigravityModel): AntigravityRunOptions['effort'] {
 }
 
 function customAgent(context: PermissionContext | undefined) {
-  return {
-    customAgent: context?.instructions !== undefined,
-    omitClaudeMd: context?.omitClaudeMd === true,
-  };
+  return { customAgent: context?.instructions !== undefined };
 }
 
 function deniedForRun(policy: AntigravityPolicy, context: PermissionContext) {

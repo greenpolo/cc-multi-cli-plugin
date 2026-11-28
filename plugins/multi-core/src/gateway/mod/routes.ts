@@ -99,6 +99,9 @@ export async function handleModRoute(
         return displayRoute(req, res, url.pathname, parsed, rows);
       case '/multi/mod/display':
         return displayRoute(req, res, url.pathname, parsed, rows);
+      case '/multi/mod/models':
+        method(req, 'GET');
+        return reply(res, { guidance: context.permissionModes?.modelGuidance() ?? '' });
       case '/multi/mod/mode':
         method(req, 'GET');
         return modeRoute(
@@ -162,8 +165,6 @@ async function handlePostRoute(
       await permissionModes?.ready(text(parsed.cwd, 'cwd'));
       return reply(res, {
         ...permissionModes?.workerSelection({ ...parsed, subagentType: parsed.agent }),
-        isOffered:
-          permissionModes?.offered(text(parsed.cwd, 'cwd'), text(parsed.agent, 'agent')) ?? false,
       });
     case '/multi/mod/worker-model':
       if (!permissionModes) {

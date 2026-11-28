@@ -2,14 +2,7 @@ import type { EngineInterface, Register } from 'claude-code';
 import { atom, read, update } from 'claude-code';
 import type { MultiCoreDisplayTools, MultiCorePolicy } from '../types/multi-core.d.ts';
 import { register as registerCompaction } from './compact.ts';
-import {
-  HANDSHAKE_MS,
-  type Handshake,
-  nodeOf,
-  noticeText,
-  readHandshake,
-  stopServed,
-} from './desktop.ts';
+import { HANDSHAKE_MS, nodeOf, noticeText, readHandshake, stopServed } from './desktop.ts';
 import { isActive, postJson, type Wire } from './gateway.ts';
 import { register as registerLifecycle } from './lifecycle.ts';
 import { type PromptSnapshot, recordPrompt, snapshotKey } from './policy.ts';
@@ -73,7 +66,7 @@ export const register: Register = (on, options) => {
     return next(event);
   });
   on('session.start', async ($, event, next) => {
-    const workers = await serveDesktop($);
+    await serveDesktop($);
     if (await isActive(wire($))) {
       await $.command.register({
         name: 'multi-usage',
@@ -82,11 +75,7 @@ export const register: Register = (on, options) => {
       });
       await greet($, await $.session.id(), await $.session.cwd());
     }
-    const started = await next(event);
-    for (const worker of workers) {
-      await $.agent.register(worker);
-    }
-    return started;
+    return next(event);
   });
   on('classic.UserPromptSubmit', async ($, event, next) => {
     await recordSnapshot($, event);
@@ -105,17 +94,16 @@ export const register: Register = (on, options) => {
  * and sets the session's environment from its handshake, as the launcher sets a terminal
  * session's. Only the desktop app's own sessions are served: a terminal keeps `claude-multi`,
  * and a session a launcher started (its gateway is set and is not one this mod started) is
- * left alone. A hot reload or a new start replaces the gateway this mod started. Returns the
- * worker types to register once the session is bound; any failure leaves plain Claude with
- * a one-line notice.
+ * left alone. A hot reload or a new start replaces the gateway this mod started; any failure
+ * leaves plain Claude with a one-line notice.
  */
-async function serveDesktop($: EngineInterface): Promise<Handshake['workers']> {
+async function serveDesktop($: EngineInterface): Promise<void> {
   if ((await $.env.get('CLAUDE_CODE_ENTRYPOINT')) !== 'claude-desktop') {
-    return [];
+    return;
   }
   const ours = Boolean(await $.env.get('MULTI_DESKTOP_GATEWAY'));
   if ((await $.env.get('MULTI_MOD_GATEWAY_URL')) && !ours) {
-    return [];
+    return;
   }
   const stream = $.process.spawn({
     argv: [await installedNode($), `${$.plugin.root}/plugins/multi-core/src/serve.ts`],
@@ -138,7 +126,6 @@ async function serveDesktop($: EngineInterface): Promise<Handshake['workers']> {
     if (handshake.notice) {
       $.ui.toast(noticeText(handshake.notice));
     }
-    return handshake.workers;
   } catch (error) {
     stopServed();
     if (ours) {
@@ -146,7 +133,6 @@ async function serveDesktop($: EngineInterface): Promise<Handshake['workers']> {
     }
     const reason = error instanceof Error ? error.message : String(error);
     $.ui.toast(noticeText(`Multi is off in this session: ${reason}`));
-    return [];
   } finally {
     waiting.abort();
   }

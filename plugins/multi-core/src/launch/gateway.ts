@@ -11,6 +11,7 @@ import { ModBridge } from '../gateway/mod/bridge.ts';
 import { ReceiptLedger } from '../gateway/mod/receipts.ts';
 import type { LoadedProvider } from '../gateway/providers/adapter.ts';
 import {
+  commandLineAgents,
   loadWorkerPermissions,
   type PluginPermissionInventory,
 } from '../gateway/providers/agent-definitions.ts';
@@ -28,7 +29,7 @@ import {
   closeHarnesses,
   enabledProviders,
 } from './providers.ts';
-import { type AgentDefinition, workerCatalog, workerDefinitions } from './workers.ts';
+import { workerCatalog } from './workers.ts';
 
 export interface GatewayOptions {
   /** Claude's arguments; `--settings` among them is folded into the picker settings. */
@@ -52,8 +53,6 @@ export interface OpenGateway {
   token: string;
   /** The session's picker settings: the `/model` rows of the connected providers. */
   settings: LaunchSettings;
-  /** The provider worker types, by type. */
-  agents: Record<string, AgentDefinition>;
   /** A private folder that lives as long as the gateway. */
   settingsDir: string;
   frontDoor: FrontDoorFiles | undefined;
@@ -76,7 +75,6 @@ export async function openGateway(options: GatewayOptions): Promise<OpenGateway>
   const callerSettings = structuredClone(settings);
   caller.settings = callerSettings;
   const workers = workerCatalog(settings.modelPicker.options, providers);
-  const agents = workerDefinitions(workers);
   const modBridge = new ModBridge();
   const settingsDir = await mkdtemp(path.join(os.tmpdir(), 'multi-native-settings-'));
   const callerSettingsFile = path.join(settingsDir, 'caller-settings.json');
@@ -85,7 +83,7 @@ export async function openGateway(options: GatewayOptions): Promise<OpenGateway>
     (cwd) =>
       loadWorkerPermissions(
         cwd,
-        agents,
+        commandLineAgents(args),
         [...args, '--settings', callerSettingsFile],
         options.pluginInventory,
       ),
@@ -138,7 +136,6 @@ export async function openGateway(options: GatewayOptions): Promise<OpenGateway>
       port: address.port,
       token,
       settings,
-      agents,
       settingsDir,
       frontDoor,
       environment: gatewayEnvironment(address.port, token, options.anthropic, frontDoor),
