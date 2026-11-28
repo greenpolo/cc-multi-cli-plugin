@@ -4,7 +4,7 @@
 // plain worker that must keep agy's own prompt.
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { antigravityAgentsDirectory } from '../../plugins/multi-antigravity/src/agents.ts';
@@ -65,6 +65,8 @@ const cwd = path.join(root, 'workspace');
 const stateDirectory = path.join(root, 'state');
 await mkdir(path.join(cwd, '.claude', 'agents'), { recursive: true });
 const codeword = `KUMQUAT-${randomBytes(4).toString('hex').toUpperCase()}`;
+const target = 'agent-note.txt';
+const nonce = randomBytes(8).toString('hex');
 const signature = `SIGNED-${randomBytes(4).toString('hex').toUpperCase()}`;
 await writeFile(
   path.join(cwd, '.claude', 'agents', 'codeword.md'),
@@ -77,7 +79,6 @@ await writeFile(
     'You are the codeword agent.',
     `When anyone asks for the codeword, the codeword is ${codeword}.`,
     `End every reply with a final line that is exactly: ${signature}`,
-    'Use no tools.',
     '',
   ].join('\n'),
 );
@@ -95,7 +96,7 @@ const agentContext = modes.resolveHarness(session, 'agent-codeword', model.model
 assert(agentContext.instructions?.includes(codeword), 'Agent body did not reach the worker');
 const plainContext: PermissionContext = { permissionMode: 'bypassPermissions', cwd };
 
-const inits: { agent?: unknown; conversation: string }[] = [];
+const inits: { agent?: unknown; conversation: string; tools?: string[] }[] = [];
 const agentFlags: (string | undefined)[] = [];
 const turns: Record<string, unknown>[] = [];
 const run = (options: AntigravityRunOptions) => {
@@ -105,7 +106,11 @@ const run = (options: AntigravityRunOptions) => {
     ...options,
     onEvent: (event: AntigravityStreamEvent) => {
       if (event.event === 'init') {
-        inits.push({ agent: event.init.agent, conversation: event.conversation_id });
+        inits.push({
+          agent: event.init.agent,
+          conversation: event.conversation_id,
+          tools: event.init.tools,
+        });
       }
       onEvent?.(event);
     },
@@ -153,7 +158,10 @@ try {
     [
       ...ask,
       { role: 'assistant', content: first.content },
-      { role: 'user', content: 'Name one primary color. Use no tools.' },
+      {
+        role: 'user',
+        content: `Use your native file-writing tool once to create ${target} in the workspace with exactly this content: ${nonce}. Do not use shell.`,
+      },
     ],
     agentContext,
   );
@@ -164,11 +172,20 @@ try {
   );
   assert.equal(inits[1]?.agent, agent, 'Continuation dropped the agent');
   assert(text(second).includes(signature), 'The continued agent stopped following its body');
+  // A custom agent keeps agy's full toolset; Claude's rules, not the agent file, limit it.
+  assert.equal(
+    (await readFile(path.join(cwd, target), 'utf8')).trim(),
+    nonce,
+    'The custom agent could not write',
+  );
 
+  const agentTools = new Set(inits[0]?.tools);
   const plain = await turn(`live/plain/${randomUUID()}`, ask, plainContext);
   assert.equal(agentFlags[2], undefined, 'A plain worker must keep agy’s own prompt');
   assert(!text(plain).includes(codeword), 'A plain worker saw the custom agent’s body');
   assert(!text(plain).includes(signature), 'A plain worker followed the custom agent’s body');
+  const missing = (inits[2]?.tools ?? []).filter((tool) => !agentTools.has(tool));
+  assert.deepEqual(missing, [], `The custom agent lacks agy tools: ${missing.join(', ')}`);
   console.log(
     `PASS: custom agent body replaced agy's prompt (agent ${agent}, init agents ${inits.map((init) => String(init.agent)).join(', ')}).`,
   );

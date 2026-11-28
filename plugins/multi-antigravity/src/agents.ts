@@ -27,6 +27,11 @@ export async function ensureAntigravityAgent(
     '---',
     `name: ${name}`,
     'description: A Claude Code agent definition run by Multi. Managed by Multi; do not edit.',
+    // Selected only by Multi's own `--agent`: never offered to other agy runs as a subagent
+    // or listed in agy's agent picker.
+    'mainAgent: true',
+    'subagent: false',
+    'hidden: true',
     '---',
     '',
     instructions,
