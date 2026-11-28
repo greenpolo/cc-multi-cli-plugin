@@ -28,13 +28,17 @@ export function antigravityHistoryHash(messages: MessagesRequest['messages']): s
 export function prepareAntigravityRequest(
   body: MessagesRequest,
   model = body.model ?? '',
-  { customAgent = false }: { customAgent?: boolean } = {},
+  {
+    customAgent = false,
+    omitClaudeMd = false,
+  }: { customAgent?: boolean; omitClaudeMd?: boolean } = {},
 ) {
   // Claude's tool, skill, MCP and agent catalogues name capabilities agy cannot call.
   const prepared = prepareNativePrompt(body, {
     provider: 'Antigravity',
     preamble: customAgent ? AGENT_PREAMBLE : PREAMBLE,
     stripCatalogues: true,
+    omitClaudeMd,
     dropEmptyTurns: true,
   });
   return { ...prepared, model };

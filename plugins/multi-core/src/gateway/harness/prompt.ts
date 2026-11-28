@@ -6,6 +6,8 @@ type PromptOptions = {
   provider: string;
   preamble: string;
   stripCatalogues?: boolean;
+  /** The agent file's `omitClaudeMd`: CLAUDE.md and memory blocks are dropped too. */
+  omitClaudeMd?: boolean;
   dropEmptyTurns?: boolean;
 };
 
@@ -32,16 +34,25 @@ const CATALOGUES: readonly RegExp[] = [
   /#+ MCP Server Instructions/,
 ];
 
-/** The forwarded prompt: catalogues out, instructions in. */
-export function withoutClaudeCatalogues(text: string): string {
+/** The CLAUDE.md and memory block, dropped for a custom agent type with `omitClaudeMd`. */
+const CLAUDE_MD: readonly RegExp[] = [
+  /Codebase and user instructions are shown below/i,
+  /Contents of [^\n]*(?:CLAUDE|MEMORY)\.md/i,
+];
+
+/** The forwarded prompt: catalogues out, instructions in (CLAUDE.md too, unless omitted). */
+export function withoutClaudeCatalogues(text: string, omitClaudeMd = false): string {
+  const dropped = omitClaudeMd ? [...CATALOGUES, ...CLAUDE_MD] : CATALOGUES;
   return text.replace(SYSTEM_REMINDER, (block) =>
-    CATALOGUES.some((catalogue) => catalogue.test(block)) ? '' : block,
+    dropped.some((pattern) => pattern.test(block)) ? '' : block,
   );
 }
 
 function blockText(block: ContentBlock, role: string, options: PromptOptions): string {
   if (block.type === 'text' && typeof block.text === 'string') {
-    return options.stripCatalogues ? withoutClaudeCatalogues(block.text) : block.text;
+    return options.stripCatalogues
+      ? withoutClaudeCatalogues(block.text, options.omitClaudeMd)
+      : block.text;
   }
   if (block.type === 'tool_use') {
     return toolUseText(block, role, options);

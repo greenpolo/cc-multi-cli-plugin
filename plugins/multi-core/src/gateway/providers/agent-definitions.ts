@@ -20,6 +20,8 @@ export interface WorkerPermissions {
    * types and Multi's own worker types have none and keep the CLI's native prompt.
    */
   instructions?: string;
+  /** The file's `omitClaudeMd`: no CLAUDE.md or memory block reaches a native worker of the type. */
+  omitClaudeMd?: boolean;
 }
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
@@ -162,6 +164,7 @@ async function readDefinition(file: string): Promise<[string, WorkerPermissions]
       tools: toolList(definition.tools, file, 'tools'),
       disallowedTools: toolList(definition.disallowedTools, file, 'disallowedTools'),
       ...agentBody(source, frontmatter),
+      ...(definition.omitClaudeMd === true ? { omitClaudeMd: true } : {}),
     },
   ];
 }

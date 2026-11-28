@@ -65,7 +65,7 @@ function reportable(reason: string) {
 type SpawnEvent = AgentSpawnInput;
 
 const providerGuidance =
-  "\n\nFor a provider worker type (Cursor, OpenAI, ...), `model` names one of that provider's models from the type's description, not a Claude alias; omit it for the provider's default.";
+  "\n\nFor a provider worker type (Cursor, OpenAI, ...), `model` names one of that provider's models from the type's description, not a Claude alias; omit it for the provider's default. A custom agent type (from the user's or project's agents folder) also takes one of those provider models, to run that type on the provider.";
 
 export const register = (on: Parameters<Register>[0], _options: Parameters<Register>[1]) => {
   registerWorkerRows(on);
@@ -159,9 +159,15 @@ export const register = (on: Parameters<Register>[0], _options: Parameters<Regis
   });
 };
 
-/** Truly native: the gateway classifies the type as Claude-loop and its model is not a Multi one. */
+/**
+ * Truly native: the gateway classifies the type as Claude-loop and its model is not a
+ * Multi one. A custom agent type (an agent file with a body) is not: its Agent call can
+ * name a provider model, so its spawns ask the gateway.
+ */
 function nativeClaude(response: GatewayResponse | undefined): boolean {
-  return response?.execution === 'claude' && !isMultiModel(response.model);
+  return (
+    response?.execution === 'claude' && !isMultiModel(response.model) && response.custom !== true
+  );
 }
 
 /** Remembers whether an agent type is a native Claude subagent, changing state only on a change. */
@@ -213,7 +219,7 @@ async function providerSpawn(
   const payload = await spawnPayload($, event);
   const selection = await postJson(wire($), '/multi/mod/worker-model', payload);
   if (!provider) {
-    return { event, selection };
+    return customSpawn(event, selection);
   }
   if (!selection) {
     // A slow gateway never blocks a worker: it starts on its agent type's default model.
@@ -226,6 +232,23 @@ async function providerSpawn(
   }
   // The task keeps the model's own description: the agent list names the CLI itself.
   return { event: { ...event, model: selection.model }, selection };
+}
+
+/**
+ * A custom agent type whose Agent call named a provider model: the type runs on that
+ * provider with its own body, tools and mode. A model no provider runs refuses the spawn.
+ */
+function customSpawn(
+  event: SpawnEvent,
+  selection: GatewayResponse | undefined,
+): { deny: string } | { event: SpawnEvent; selection: GatewayResponse | undefined } {
+  if (typeof selection?.routeError === 'string') {
+    return { deny: reportable(selection.routeError) };
+  }
+  if (selection?.routed === true && selection.model) {
+    return { event: { ...event, model: selection.model }, selection };
+  }
+  return { event, selection };
 }
 
 /**

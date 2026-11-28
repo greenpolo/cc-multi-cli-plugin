@@ -15,6 +15,16 @@ Core's gateway is sorted into folders by job, and Antigravity workers follow cus
   `~/.gemini/config/agents/multi-<hash>/` and runs agy with `--agent`. The plain
   `Antigravity` worker and Claude's built-in types keep agy's own prompt. Live check:
   `npm run test:live:antigravity-agent`.
+- **Pick a custom agent's backend per spawn.** `Agent(subagent_type: "minecraft",
+  model: "gemini-4-hydrogen")` runs that custom agent type on the provider that owns
+  the model, with its body, tools and permission mode. The Agent tool takes only Claude
+  aliases, so the gateway takes the provider model off the call, as it does for
+  provider worker types. A model no provider runs, or a type without an agent-file
+  body, refuses the spawn with the reason. A Claude alias still runs the type as a
+  Claude subagent.
+- **`omitClaudeMd` reaches Antigravity workers.** A custom agent file with
+  `omitClaudeMd: true` no longer has CLAUDE.md or memory blocks forwarded to its
+  Antigravity worker.
 
 - **Gateway folders.** The 50 files in `plugins/multi-core/src/gateway/` now sit in
   `server/`, `mod/`, `providers/`, `direct/`, `harness/` and `util/`;

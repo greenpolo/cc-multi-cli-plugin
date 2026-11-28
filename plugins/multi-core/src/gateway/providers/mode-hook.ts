@@ -4,7 +4,13 @@ import { setBounded } from '../util/bounded.ts';
 import type { WorkerPermissions } from './agent-definitions.ts';
 import { mergePermissions } from './harness-settings.ts';
 import { harnessProvider, workerTypeName } from './provider.ts';
-import { type ResolvedWorker, resolveWorker, type WorkerCatalog } from './worker-catalog.ts';
+import {
+  isClaudeAlias,
+  type ResolvedWorker,
+  resolveProviderModel,
+  resolveWorker,
+  type WorkerCatalog,
+} from './worker-catalog.ts';
 
 const MODES = ['default', 'acceptEdits', 'auto', 'dontAsk', 'bypassPermissions', 'plan'] as const;
 type PermissionMode = (typeof MODES)[number];
@@ -136,6 +142,7 @@ export class PermissionModes {
       tools: context.tools?.slice(),
       disallowedTools: context.disallowedTools?.slice(),
       instructions: context.instructions,
+      omitClaudeMd: context.omitClaudeMd,
     });
   }
 
@@ -164,6 +171,7 @@ export class PermissionModes {
       permissionMode: definition.permissionMode,
       // The worker's own agent body only; a parent's never passes down.
       instructions: definition.instructions,
+      omitClaudeMd: definition.omitClaudeMd,
     });
   }
 
@@ -177,6 +185,9 @@ export class PermissionModes {
     execution: WorkerExecution;
     known: boolean;
     worker?: ResolvedWorker;
+    custom?: boolean;
+    routed?: boolean;
+    routeError?: string;
   } {
     const type = workerTypeName(requiredString(input.subagentType, 'subagentType'));
     const cwd = requiredString(input.cwd, 'cwd');
@@ -198,10 +209,46 @@ export class PermissionModes {
         worker,
       };
     }
+    if (input.heldModel === true && explicit !== undefined && !isClaudeAlias(explicit)) {
+      return this.heldSelection(type, explicit, definition);
+    }
     const fixed =
       definition?.model && definition.model !== 'inherit' ? definition.model : undefined;
     const model = fixed ?? (explicit === 'inherit' ? parent : explicit) ?? parent;
-    return { model, execution: executionForModel(model), known: definition !== undefined };
+    return {
+      model,
+      execution: executionForModel(model),
+      known: definition !== undefined,
+      ...(definition?.instructions === undefined ? {} : { custom: true }),
+    };
+  }
+
+  /**
+   * A provider model the gateway took off an Agent call for a type that is not a provider
+   * worker. A custom agent type (one with a body of its own) runs on any provider: the
+   * model names the backend and the type's body, tools and mode go with it. Any other
+   * type is refused, as the Agent tool would refuse the model.
+   */
+  private heldSelection(type: string, model: string, definition: WorkerPermissions | undefined) {
+    const known = definition !== undefined;
+    if (definition?.instructions === undefined) {
+      const routeError = `Agent type ${type} has no agent file body to run on another provider; pass a Claude alias for model, or use a provider worker type for "${model}".`;
+      return { execution: 'claude' as const, known, routeError };
+    }
+    try {
+      const worker = resolveProviderModel(this.workerCatalog, model);
+      return {
+        model: worker.model,
+        execution: executionForModel(worker.model),
+        known,
+        worker,
+        custom: true,
+        routed: true,
+      };
+    } catch (error) {
+      const routeError = error instanceof Error ? error.message : String(error);
+      return { execution: 'claude' as const, known, custom: true, routeError };
+    }
   }
 
   private pruneSpawns() {

@@ -197,3 +197,26 @@ export function resolveWorker(
     ...(worker.effort ? { effort: worker.effort } : {}),
   };
 }
+
+/** True for the Agent tool's own Claude values (`sonnet`, `inherit`...). */
+export function isClaudeAlias(model: string): boolean {
+  return CLAUDE_ALIASES.has(model.trim().toLowerCase());
+}
+
+/**
+ * The provider model an Agent call names for a custom agent type (a user or project
+ * agent file): `gemini-3.8-flash` or `multi/antigravity/gemini-3.8-flash` runs that type
+ * on the provider that owns the model. Anything else fails with every provider's models.
+ */
+export function resolveProviderModel(catalog: WorkerCatalog, requested: string): ResolvedWorker {
+  const wanted = requested.trim();
+  const parsed = parseProviderModel(wanted);
+  const owner = parsed
+    ? catalog[workerType(parsed.provider)]
+    : Object.values(catalog).find((worker) => find(worker, wanted));
+  if (!owner) {
+    const known = Object.values(catalog).map(available).join(' ');
+    throw new Error(`No connected provider runs model "${wanted}". ${known}`);
+  }
+  return resolveWorker(catalog, owner.type, wanted);
+}
