@@ -28,9 +28,9 @@ const workerSteps = atom(
   {} as Record<string, string>,
 );
 const claudeTypes = atom({ plugin: 'multi-core', key: 'claudeTypes' } as const, [] as string[]);
-const offeredProviders = atom(
-  { plugin: 'multi-core', key: 'offeredProviders' } as const,
-  [] as string[],
+const routedSpawns = atom(
+  { plugin: 'multi-core', key: 'routedSpawns' } as const,
+  {} as Record<string, number>,
 );
 const displayTools = atom(
   { plugin: 'multi-core', key: 'displayTools' } as const,
@@ -258,7 +258,7 @@ async function forgetSession($: EngineInterface, sessionId: string, signal: Abor
   await update($, spawnModels, () => ({}));
   await update($, workerSteps, () => ({}));
   await update($, claudeTypes, () => []);
-  await update($, offeredProviders, () => []);
+  await update($, routedSpawns, () => ({}));
   await update($, displayTools, () => ({ registered: [] }));
   await update($, usagePanes, (held) => {
     const { [sessionId]: _closed, ...others } = held;
