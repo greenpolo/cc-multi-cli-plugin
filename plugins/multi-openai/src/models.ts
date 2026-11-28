@@ -1,5 +1,3 @@
-import type { Effort } from '../../multi-core/src/kit/adapter.ts';
-
 export const MODELS = {
   'openai-sol': 'gpt-6.2-sol',
   'openai-astra': 'gpt-6.2-astra',
@@ -9,8 +7,5 @@ export const MODELS = {
   'openai-luna': 'gpt-6-luna',
 };
 
-/** The model a `OpenAI` worker runs when the Agent call names none. */
+/** The OpenAI model the Agent tool's guidance lists first. */
 export const OPENAI_DEFAULT_WORKER_MODEL = MODELS['openai-sol'];
-
-/** The effort every OpenAI worker runs at: a type carries one, never a name variant. */
-export const OPENAI_WORKER_EFFORT: Effort = 'medium';

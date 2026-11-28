@@ -11,7 +11,10 @@ function brandOf(provider: unknown): Brand | undefined {
   return typeof provider === 'string' && name ? { key: provider, name } : undefined;
 }
 
-/** The brand of a provider worker type (`Cursor`, or a legacy `multi-cursor`), else undefined. */
+/**
+ * The brand of a worker type Multi registered before agent types became Claude Code's
+ * alone (`Cursor`, `multi-cursor`), which a resumed transcript still names; else undefined.
+ */
 export function brandOfType(subagentType: unknown): Brand | undefined {
   return brandOf(workerProvider(subagentType));
 }

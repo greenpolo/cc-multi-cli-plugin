@@ -3,7 +3,7 @@
 // mod, which starts the gateway itself (src/serve.ts). Needs a claude.ai login and a Codex
 // login; one Claude turn and one small OpenAI worker run.
 //
-// Checks that the mod served the session: its OpenAI worker type is registered and answers
+// Checks that the mod served the session: a general-purpose agent on an OpenAI model answers
 // through the gateway, and the gateway ends with the session. When setup has installed the
 // front door's certificate, it also checks that Claude's own requests go through the front
 // door (which keeps Remote Control) and that a Bash command gets no gateway proxy.
@@ -82,7 +82,7 @@ const marker = 'DESKTOP_WORKER_OK';
 const prompt = [
   'Do exactly two things, then reply with both outputs and nothing else.',
   '1. Run this Bash command yourself: echo "proxy=[$HTTPS_PROXY|$https_proxy]"',
-  `2. Use the multi-core:OpenAI agent type to run the Bash command \`echo ${marker}\` and report its output.`,
+  `2. Use the general-purpose agent type with model gpt-6-astra to run the Bash command \`echo ${marker}\` and report its output.`,
 ].join('\n');
 console.log(`Claude: ${claude}\nArtifacts: ${cwd}`);
 const before = new Set(servedGateways());
@@ -160,7 +160,6 @@ await new Promise((resolve) => setTimeout(resolve, 3000));
 const left = servedGateways().filter((pid) => !before.has(pid));
 
 assert.equal(code, 0, `Claude exited ${code}; see ${cwd}`);
-assert.match(debug, /multi-core:OpenAI listed/, 'the mod registered no OpenAI worker type');
 assert.ok(
   routes.some((event) => !['anthropic', 'review'].includes(event.route ?? 'anthropic')),
   'no OpenAI worker request reached the served gateway',

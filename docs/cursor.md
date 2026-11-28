@@ -25,12 +25,11 @@ rows when available:
 Unavailable rows are omitted. `MULTI_CURSOR_EXTRA_MODELS` adds advertised
 `selection.id` values. `--cursor-models` prints full routes.
 
-Workers: the Agent tool's `Cursor` type runs any row above; pass `model:
-<id>` (for example `model: composer-2.5`) to pick one, or omit `model` to run
-the default, `default` (Auto). Full catalog routes, including parameter
+Workers: any agent type runs on a row above when the Agent call passes `model:
+<id>` (for example `model: composer-2.5`, or `default` for Auto). Full catalog routes, including parameter
 presets (`multi/cursor/<id>/<params>`), remain callable through `/model
 multi/cursor/<id>`, but a preset's parameters are not part of a worker model
-and do not register a separate `Cursor` model.
+and are not worker models.
 
 ## Execution
 
@@ -61,7 +60,7 @@ policy checks. Cancellation reaches the native SDK run.
 | Any other mode | Native agent mode, run as Bypass: the SDK's own Auto review stays off. Explicit tool restrictions and SDK sandbox settings still apply. |
 
 Modes apply at prompt boundaries. Worker modes inherit from the parent and the
-worker type's definition. Settings, plugin policies, tool lists, and managed
+agent type's definition. Settings, plugin policies, tool lists, and managed
 policy are admitted per operating system; see [docs/permissions.md](permissions.md).
 Ask rules, sandbox settings and argument-specific
 deny rules have no SDK form and are skipped with a one-line notice. The SDK runs with

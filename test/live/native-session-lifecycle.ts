@@ -36,7 +36,7 @@ const args=process.argv.slice(2);
 if(args[0]==='auth'){console.log(JSON.stringify({loggedIn:true}));}
 else {
  const settingsPath=args[args.indexOf('--settings')+1];
- appendFileSync(${JSON.stringify(path.join(root, 'launches.jsonl'))},JSON.stringify({settingsPath,settings:JSON.parse(readFileSync(settingsPath,'utf8')),agents:JSON.parse(args[args.indexOf('--agents')+1]),agentView:process.env.CLAUDE_CODE_DISABLE_AGENT_VIEW})+'\\n');
+ appendFileSync(${JSON.stringify(path.join(root, 'launches.jsonl'))},JSON.stringify({settingsPath,settings:JSON.parse(readFileSync(settingsPath,'utf8')),agents:args.includes('--agents'),agentView:process.env.CLAUDE_CODE_DISABLE_AGENT_VIEW})+'\\n');
  const result=spawnSync(${JSON.stringify(realClaude)},args,{stdio:'inherit'});process.exit(result.status??1);
 }
 `,
@@ -107,7 +107,8 @@ assert.notEqual(launches[0].settingsPath, launches[1].settingsPath);
 for (const entry of launches) {
   assert.equal(entry.settings.disableAgentView, true);
   assert.equal(entry.agentView, '1');
-  assert(Object.hasOwn(entry.agents, 'openai-luna'));
+  // Agent types are Claude Code's own: the launcher registers none.
+  assert.equal(entry.agents, false);
   await assert.rejects(readFile(entry.settingsPath), { code: 'ENOENT' });
 }
 const requests = (await readFile(path.join(root, 'requests.jsonl'), 'utf8'))

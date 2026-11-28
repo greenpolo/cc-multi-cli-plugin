@@ -20,7 +20,6 @@ import { warnIfProxyUnused, withNestedClaudeShim } from './launch/environment.ts
 import { frontDoorFor, openGateway } from './launch/gateway.ts';
 import { applyModelArgument, initialSelection } from './launch/picker.ts';
 import { type CallerSettings, connectProviders, handleCommand } from './launch/providers.ts';
-import { checkLauncherArgumentLimit } from './launch/workers.ts';
 
 async function main() {
   const args = process.argv.slice(2);
@@ -50,10 +49,10 @@ async function main() {
     cwd: process.cwd(),
     frontDoor: frontDoorFor(anthropic, installed),
   });
-  const { settings, agents, settingsDir } = gateway;
+  const { settings, settingsDir } = gateway;
   // Agent view and background sessions are off for this session only, through the
   // session's own settings: nested Claude runs do not read them, unlike an environment
-  // variable. The background supervisor does not carry --agents or this session's gateway
+  // variable. The background supervisor does not carry this session's gateway
   // environment, and outlives the child whose exit releases settingsDir and the gateway,
   // so a session handed to it would lose its workers and its gateway. Ordinary background
   // subagent tasks stay available inside this session.
@@ -64,31 +63,18 @@ async function main() {
     applyModelArgument(args, modelArgument);
   }
   await writeFile(settingsFile, JSON.stringify(settings), { mode: 0o600 });
-  const definitions = JSON.stringify(agents);
   const claudePath = resolveExecutable('claude', {
     configuredPath: claudeExecutable,
     env: gateway.environment,
   });
   const childEnvironment = await withNestedClaudeShim(gateway.environment, settingsDir, claudePath);
-  const childArguments = launcherArguments(
-    args,
-    settingsFile,
-    definitions,
-    pluginInventory,
-    pluginRoot,
-  );
+  const childArguments = launcherArguments(args, settingsFile, pluginInventory, pluginRoot);
   const childInvocation = executableInvocation(
     claudePath,
     childArguments,
     process.platform,
     childEnvironment,
   );
-  try {
-    checkLauncherArgumentLimit(agents, childInvocation, claudePath, process.platform);
-  } catch (error) {
-    await gateway.close();
-    throw error;
-  }
   const child = spawn(childInvocation.command, childInvocation.args, {
     stdio: 'inherit',
     env: childEnvironment,

@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cursorModelOptions } from '../../plugins/multi-cursor/src/models.ts';
-import { MODELS, OPENAI_WORKER_EFFORT } from '../../plugins/multi-openai/src/models.ts';
+import { MODELS } from '../../plugins/multi-openai/src/models.ts';
 import { removeTemporary } from '../temporary.ts';
 import { isolatedEnvironment } from './environment.ts';
 
@@ -29,7 +29,8 @@ interface TraceEvent {
   effort?: string;
 }
 
-// `<worker type> <model>`: OpenAI with an OpenAI model, or Cursor with a Cursor id.
+// `<provider> <model>`: OpenAI with an OpenAI model, or Cursor with a Cursor id. The worker is
+// Claude Code's general-purpose agent type on that model.
 const worker = process.argv[2] ?? 'OpenAI';
 const workerModel = process.argv[3] ?? (worker === 'Cursor' ? 'composer-2.5' : 'gpt-6-astra');
 const parent = process.argv[4] ?? 'sonnet';
@@ -62,7 +63,7 @@ try {
       launcher,
       '--',
       '-p',
-      `Delegate to the ${worker} agent type with model ${workerModel}: read fixture.txt, then use Edit to replace alpha with beta while preserving the remaining text. Have the worker report the exact resulting line. Wait for completion. Do not read or edit the file yourself.`,
+      `Delegate to the general-purpose agent type with model ${workerModel}: read fixture.txt, then use Edit to replace alpha with beta while preserving the remaining text. Have the worker report the exact resulting line. Wait for completion. Do not read or edit the file yourself.`,
       '--model',
       parent,
       '--effort',
@@ -150,9 +151,8 @@ try {
         : '"route":"anthropic","status":200',
     ),
   );
-  const { model, effort } = cursor
-    ? { model: cursor.model, effort: undefined }
-    : { model: workerModel, effort: OPENAI_WORKER_EFFORT };
+  // A worker runs at the effort Claude Code sends for it (the Agent call's, else the session's).
+  const model = cursor ? cursor.model : workerModel;
   const routeModel = cursor ? model : `multi/openai/${model}`;
   assert(diagnostics.includes(`"model":"${routeModel}"`));
   const requests: TraceEvent[] = diagnostics
@@ -162,8 +162,8 @@ try {
     .filter((event: TraceEvent) => event.route === (cursor ? 'cursor' : 'openai-request'));
   assert(requests.length >= (cursor ? 2 : 3), 'Expected external dispatch and completion');
   assert(
-    requests.every((request) => request.model === model && (cursor || request.effort === effort)),
-    'Wrong upstream model or effort',
+    requests.every((request) => request.model === model),
+    'Wrong upstream model',
   );
   if (cursor) {
     assert(
@@ -175,7 +175,7 @@ try {
     assert(diagnostics.includes('"tools":["Edit"]'));
   }
   console.log(
-    `PASS: real ${parent} parent + ${worker} (${model}${effort ? `, ${effort}` : ''}) + native Read/Edit + completion.`,
+    `PASS: real ${parent} parent + general-purpose on ${worker} (${model}) + native Read/Edit + completion.`,
   );
 } finally {
   await removeTemporary(cwd);

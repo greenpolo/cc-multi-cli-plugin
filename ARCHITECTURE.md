@@ -9,8 +9,8 @@ usage. Provider setup and limits are documented in [docs/installation.md](docs/i
 ## Overview
 
 The plugin puts external models and coding harnesses inside one Claude Code
-session. The launcher registers provider models and one Agent-tool worker type
-per provider. The Node gateway routes requests, preserves Claude passthrough,
+session. The launcher registers provider models in `/model`; agent types stay Claude
+Code's own, and any of them runs on a provider model the Agent call names. The Node gateway routes requests, preserves Claude passthrough,
 and coordinates sessions.
 Claude Mods provide the in-engine control plane for model rows, worker rows,
 permission state, progress, and compaction. The hooks (`plugins/multi-core/hooks/`)
@@ -44,7 +44,7 @@ Inside core, `src/gateway/` groups its files by job:
 | --- | --- |
 | `server/` | The HTTP server, request admission, replies, Anthropic passthrough, the front door, the shared message types and verdicts. |
 | `mod/` | The Claude Mods control plane: routes, the per-session mod key, display rows, receipts and usage. |
-| `providers/` | Provider manifests and adapters, worker types and catalogs, and the permission record and settings readers. |
+| `providers/` | Provider manifests and adapters, agent definitions and the worker model catalog, and the permission record and settings readers. |
 | `direct/` | Translation for providers whose models Claude Code drives (Responses, conversation, tools, token estimates). |
 | `harness/` | The shared runtime of the CLI and SDK harnesses: session store, exchanges, process runner, progress, responses, notices. |
 | `util/` | Helpers with no Multi logic in them. |
@@ -68,10 +68,8 @@ The Claude desktop app starts Claude Code itself (with `CLAUDE_CODE_ENTRYPOINT`
 session up. The mod does it instead (`hooks/register.ts`, `hooks/desktop.ts`): at
 `session.start` in such a session, unless a launcher's gateway is already set, it starts
 `src/serve.ts` with `$.process.spawn` in the session's folder, waits on `$.clock` (8 s)
-for its one-line handshake (`launch/desktop.ts`: the variables to set, the worker types,
-whether the front door is in use, and a notice), sets each variable with `$.env.set`, and
-registers each worker with `$.agent.register`, which Claude Code names
-`multi-core:<label>` (`workerTypeName` in `gateway/providers/provider.ts` reads it back). `serve.ts`
+for its one-line handshake (`launch/desktop.ts`: the variables to set, whether the front
+door is in use, and a notice), and sets each variable with `$.env.set`. `serve.ts`
 and the launcher start the gateway through one function (`launch/gateway.ts`). The
 gateway ends on `/multi/mod/stop`, which the mod sends at a `session.end` that is not a
 `/clear` or a resume, when the Claude Code that started it is gone, or when the module
@@ -127,31 +125,35 @@ providers build their own requests: `gateway/direct/request.ts` defines the
 contract, each direct provider's `gateway-request.ts` implements it, and the gateway
 owns keepalive, events, and failure mapping. `gateway/providers/provider.ts` is the one reader
 of a model ID's provider prefix. The Responses translation and SSE reader live in
-`gateway/direct/responses.ts`. `/model` exposes provider model and effort rows. Each connected
-provider's Agent-tool worker type runs that provider's picker rows; the Agent
-tool's `model` parameter picks which. Each run reports a visible lifecycle: row,
+`gateway/direct/responses.ts`. `/model` exposes provider model and effort rows. Any agent
+type runs on one of those rows when the Agent tool's `model` parameter names it. Each run reports a visible lifecycle: row,
 elapsed time, streamed progress, completion, failure, and cancellation.
 
-## Worker types
+## Workers
 
-The Agent tool offers exactly one type per signed-in or enabled provider:
-`OpenAI`, `Zen`, `Cursor`, `Antigravity`, and
-`Grok`. A type's models are exactly that provider's rows in the session's
-`/model` picker, so `--models`, `MULTI_MODELS`, and the provider-specific
+Multi registers no agent types: the Agent tool offers Claude Code's own (its built-ins,
+plugin agents, `--agents`, and the person's and project's agent files). Any of them runs
+on a provider when the Agent call's `model` names one of that provider's rows in the
+session's `/model` picker, so `--models`, `MULTI_MODELS`, and the provider-specific
 `_EXTRA_MODELS`/`_MODELS` environment variables bound them. The Agent tool's
-`model` parameter names a model as a short id (`composer-2.5`, `gpt-6-luna`) or
-the full `multi/<provider>/<id>`; the gateway removes it before Claude's Agent
-schema check, and a Multi mod hook resolves the recorded selection against the
-catalog at spawn, setting the spawn to the full id. The gateway keeps up to 2,048 selections, keyed by session
-and tool_use id, and retains them through denied or retried spawns. Only replies
-without session identity use globally unique tool_use ids as a lookup fallback.
-Session end clears identified records. Built replies normalize before emitting
-or saving content, so streams and saved replies agree. An unknown id, another
-provider's model, a Claude alias, or an effort-suffixed name (`gpt-6-luna-high`) refuses the spawn, naming the
-provider's available models. Omitting `model` runs the provider default.
-Effort is never part of a type or model name: OpenAI and Zen workers carry one
-provider-wide default effort, while Cursor, Antigravity, and Grok workers apply
-the session's `/effort`, validated by the provider.
+description lists them (`/multi/mod/models`). `model` names a model as a short id
+(`composer-2.5`, `gpt-6-luna`) or the full `multi/<provider>/<id>`; the gateway removes
+it before Claude's Agent schema check, and a Multi mod hook resolves the recorded
+selection against the catalog at spawn, setting the spawn to the full id. A Claude alias
+stays with Claude Code. The gateway keeps up to 2,048 selections, keyed by session and
+tool_use id, and retains them through denied or retried spawns. Only replies without
+session identity use globally unique tool_use ids as a lookup fallback. Session end
+clears identified records. Built replies normalize before emitting or saving content, so
+streams and saved replies agree. An unknown id or an effort-suffixed name
+(`gpt-6-luna-high`) refuses the spawn, naming every provider's available models.
+
+The worker keeps its type: its tools, disallowed tools and permission mode apply as in
+Claude, and a custom agent's body becomes its instructions. Direct providers (OpenAI,
+Zen) get it as Claude Code's own system prompt; Antigravity runs it as an agy custom
+agent; Cursor and Grok keep their own prompt. A built-in type keeps the CLI's own prompt,
+as Claude keeps its default. Effort is never part of a model name: a worker runs at the
+effort Claude Code sends for it (the Agent call's `effort`, else the session's), which
+Multi passes through untouched and the provider validates.
 
 ## Execution contracts per provider
 

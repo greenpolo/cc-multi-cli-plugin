@@ -1,12 +1,13 @@
 /**
- * One Agent-tool type per provider. The Agent tool's `model` parameter names the
- * model; this catalog resolves it against the session's picker rows, the models
- * the person can already select with /model. Effort is never part of a type or a
- * model name: a type carries at most one provider-wide default, and otherwise the
- * request's effort (the session's /effort) applies, validated by the provider.
+ * The models a worker can run on, per signed-in provider. Agent types are Claude Code's
+ * own (its built-ins and the person's agent files); Multi adds none. An Agent call's
+ * `model` names one of these, and the provider that owns it runs the worker. The list
+ * is the session's picker rows, the models the person can already select with /model.
+ * Effort is never part of a model name; the request's effort (the Agent call's, else the session's)
+ * applies, validated by the provider.
  */
 
-import { providerManifest, providerManifests, providerOf, workerType } from './provider.ts';
+import { providerManifest, providerManifests, providerOf } from './provider.ts';
 
 /** Claude's model aliases: the Agent tool's own values, never a provider model. */
 const CLAUDE_ALIASES = new Set(['sonnet', 'opus', 'haiku', 'fable', 'inherit']);
@@ -19,31 +20,27 @@ interface WorkerModel {
   model: string;
 }
 
-export interface ProviderWorker {
-  type: string;
+interface ProviderWorker {
   provider: string;
   label: string;
   models: WorkerModel[];
+  /** The model listed first in the Agent tool's guidance. */
   defaultId: string;
-  effort?: string;
 }
 
+/** Keyed by provider name. */
 export type WorkerCatalog = Readonly<Record<string, ProviderWorker>>;
 
 export interface ResolvedWorker {
-  type: string;
   provider: string;
   label: string;
   id: string;
   model: string;
-  effort?: string;
 }
 
 export interface WorkerDefaults {
-  /** Picks the default id from the provider's ids, in picker order; else the first. */
+  /** Picks the recommended id from the provider's ids, in picker order; else the first. */
   defaultId?: (ids: readonly string[]) => string | undefined;
-  /** A default every model of the provider accepts, or none. */
-  effort?: string;
 }
 
 function providerLabel(provider: string): string {
@@ -85,14 +82,11 @@ export function buildWorkerCatalog(
     }
     const ids = models.map((entry) => entry.id);
     const preferred = defaults[provider]?.defaultId?.(ids);
-    const effort = defaults[provider]?.effort;
-    catalog[workerType(provider)] = {
-      type: workerType(provider),
+    catalog[provider] = {
       provider,
       label: providerLabel(provider),
       models,
       defaultId: preferred && ids.includes(preferred) ? preferred : first.id,
-      ...(effort ? { effort } : {}),
     };
   }
   return catalog;
@@ -124,15 +118,24 @@ function withoutEffortVariants(models: WorkerModel[] | undefined): WorkerModel[]
   return kept?.length ? kept : undefined;
 }
 
-/** The short description every model reads in the Agent tool's type listing. */
-export function workerDescription(worker: ProviderWorker, runs: string): string {
-  const shown = worker.models.slice(0, 4).map((entry) => entry.id);
-  const more = worker.models.length > shown.length ? ', ...' : '';
-  return `${worker.label} worker (${runs}). Pass model (${shown.join(', ')}${more}) or omit it for ${worker.defaultId}.`;
+/**
+ * The paragraph the Agent tool's description gains: any agent type runs on another
+ * provider when `model` names one of its models. Empty when no provider is signed in.
+ */
+export function modelGuidance(catalog: WorkerCatalog): string {
+  const lines = Object.values(catalog).map((worker) => {
+    const ids = [worker.defaultId, ...worker.models.map((entry) => entry.id)];
+    const runs = providerManifest(worker.provider)?.runs;
+    return `- ${worker.label}${runs ? ` (${runs})` : ''}: ${[...new Set(ids)].join(', ')}`;
+  });
+  if (!lines.length) {
+    return '';
+  }
+  return `\n\nAny agent type can run on another model: pass one of these as \`model\` instead of a Claude alias, and that CLI runs the agent with the type's own instructions, tools and permission mode.\n${lines.join('\n')}`;
 }
 
 function available(worker: ProviderWorker): string {
-  return `${worker.label} models: ${worker.models.map((entry) => entry.id).join(', ')}. Omit model for the default, ${worker.defaultId}.`;
+  return `${worker.label} models: ${worker.models.map((entry) => entry.id).join(', ')}.`;
 }
 
 function find(worker: ProviderWorker, id: string): WorkerModel | undefined {
@@ -140,60 +143,32 @@ function find(worker: ProviderWorker, id: string): WorkerModel | undefined {
   return worker.models.find((entry) => entry.id.toLowerCase() === wanted);
 }
 
-/** Another provider's worker that runs `id`, to name it in the refusal. */
-function owner(catalog: WorkerCatalog, id: string, except: string): ProviderWorker | undefined {
-  return Object.values(catalog).find((worker) => worker.type !== except && find(worker, id));
-}
-
-function refusal(catalog: WorkerCatalog, worker: ProviderWorker, requested: string): string {
-  const parsed = parseProviderModel(requested);
-  if (parsed && parsed.provider !== worker.provider) {
-    const other = catalog[workerType(parsed.provider)];
-    const hint = other ? ` Use ${other.type} for it.` : '';
-    return `${worker.type} runs ${worker.label} models only; ${requested} belongs to ${providerLabel(parsed.provider)}.${hint} ${available(worker)}`;
-  }
-  const id = parsed?.id ?? requested;
-  if (CLAUDE_ALIASES.has(id.toLowerCase())) {
-    return `${worker.type} does not run Claude models; "${id}" is a Claude alias. ${available(worker)}`;
-  }
-  const variant = EFFORT_SUFFIX.exec(id);
-  if (variant && find(worker, variant[1])) {
-    return `Effort is not part of a model name: pass model "${variant[1]}". ${available(worker)}`;
-  }
-  const other = owner(catalog, id, worker.type);
-  const hint = other ? ` "${id}" belongs to ${other.type}.` : '';
-  return `${worker.type} has no model "${id}".${hint} ${available(worker)}`;
+/** True for the Agent tool's own Claude values (`sonnet`, `inherit`...). */
+export function isClaudeAlias(model: string): boolean {
+  return CLAUDE_ALIASES.has(model.trim().toLowerCase());
 }
 
 /**
- * The model an Agent call runs a provider worker on: its short id, or its full
- * `multi/<provider>/<id>` spelling, or the provider's default when none is given.
- * Anything else fails with the provider's models named.
+ * The provider model an Agent call names: `gemini-3.8-flash` or
+ * `multi/antigravity/gemini-3.8-flash` runs the agent on the provider that owns it.
+ * Anything else fails with every provider's models named.
  */
-export function resolveWorker(
-  catalog: WorkerCatalog,
-  type: string,
-  requested?: string,
-): ResolvedWorker {
-  const worker = Object.hasOwn(catalog, type) ? catalog[type] : undefined;
-  if (!worker) {
-    throw new Error(`Unknown Multi worker ${type}`);
-  }
-  const wanted = requested?.trim() || worker.defaultId;
+export function resolveProviderModel(catalog: WorkerCatalog, requested: string): ResolvedWorker {
+  const wanted = requested.trim();
   const parsed = parseProviderModel(wanted);
-  const entry =
-    parsed?.provider === worker.provider || !parsed
-      ? find(worker, parsed?.id ?? wanted)
-      : undefined;
-  if (!entry) {
-    throw new Error(refusal(catalog, worker, wanted));
+  const id = parsed?.id ?? wanted;
+  const owner = parsed
+    ? catalog[parsed.provider]
+    : Object.values(catalog).find((worker) => find(worker, wanted));
+  const entry = owner && find(owner, id);
+  if (!owner || !entry) {
+    const variant = EFFORT_SUFFIX.exec(id);
+    const hint =
+      variant && Object.values(catalog).some((worker) => find(worker, variant[1]))
+        ? ` Effort is not part of a model name: pass "${variant[1]}".`
+        : '';
+    const known = Object.values(catalog).map(available).join(' ');
+    throw new Error(`No connected provider runs model "${wanted}".${hint} ${known}`.trim());
   }
-  return {
-    type: worker.type,
-    provider: worker.provider,
-    label: worker.label,
-    id: entry.id,
-    model: entry.model,
-    ...(worker.effort ? { effort: worker.effort } : {}),
-  };
+  return { provider: owner.provider, label: owner.label, id: entry.id, model: entry.model };
 }

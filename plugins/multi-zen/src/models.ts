@@ -186,14 +186,8 @@ export function zenModelOptions(availableIds?: readonly string[]): ZenModelOptio
   }));
 }
 
-/** The model a `Zen` worker runs when the Agent call names none. */
+/** The Zen model the Agent tool's guidance lists first. */
 export const ZEN_DEFAULT_WORKER_MODEL = DEFAULT_ZEN_MODELS[0];
-
-/**
- * Every Zen model with adjustable effort accepts medium, and the native-reasoning
- * models ignore it, so one provider-wide default replaces per-model name variants.
- */
-export const ZEN_WORKER_EFFORT: Effort = 'medium';
 
 export function zenModel(id: string): ZenModel | undefined {
   return modelById.get(id);

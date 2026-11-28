@@ -9,13 +9,6 @@ import type { HookStream, ProcessSpawnChunk, ProcessSpawnResult } from 'claude-c
  */
 export type Handshake = {
   env: Record<string, string>;
-  workers: Array<{
-    name: string;
-    description: string;
-    prompt: string;
-    model: string;
-    effort?: string;
-  }>;
   frontDoor: boolean;
   notice?: string;
 };
@@ -110,13 +103,7 @@ async function drain(
 function parseHandshake(line: string): Handshake {
   const value: unknown = JSON.parse(line);
   const shaped = value as Partial<Handshake> | null;
-  if (
-    !shaped ||
-    typeof shaped !== 'object' ||
-    !shaped.env ||
-    typeof shaped.env !== 'object' ||
-    !Array.isArray(shaped.workers)
-  ) {
+  if (!shaped || typeof shaped !== 'object' || !shaped.env || typeof shaped.env !== 'object') {
     throw new Error('the gateway wrote a malformed handshake');
   }
   return shaped as Handshake;

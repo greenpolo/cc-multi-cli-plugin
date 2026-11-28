@@ -4,7 +4,6 @@ import { prepareZenRequest, zenSignaturePrefixes } from './gateway-request.ts';
 import {
   ZEN_DEFAULT_WORKER_MODEL,
   ZEN_MODELS,
-  ZEN_WORKER_EFFORT,
   zenModelOptions,
   zenPickerOptions,
 } from './models.ts';
@@ -88,7 +87,7 @@ const adapter: ProviderAdapter = {
             adjustableEffort: Boolean(efforts?.length),
           }),
         ),
-      worker: { defaultId: () => ZEN_DEFAULT_WORKER_MODEL, effort: ZEN_WORKER_EFFORT },
+      worker: { defaultId: () => ZEN_DEFAULT_WORKER_MODEL },
       prepare: (input) => prepareZenRequest(input, apiKey),
       usage: zenUsageReader(apiKey),
     };

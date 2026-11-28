@@ -63,6 +63,63 @@ export async function loadWorkerPermissions(
   return Object.assign(permissions, supplied);
 }
 
+/**
+ * The agents a session defines with Claude Code's own `--agents <json>`: each entry's
+ * `prompt` is its body, as an agent file's Markdown is. Claude Code itself reports a
+ * malformed value; Multi then knows no command-line agents.
+ */
+export function commandLineAgents(args: readonly string[]): Record<string, WorkerPermissions> {
+  const agents: Record<string, WorkerPermissions> = Object.create(null);
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index];
+    if (arg === '--') {
+      break;
+    }
+    if (arg.startsWith('--agents=')) {
+      Object.assign(agents, parseCommandLineAgents(arg.slice('--agents='.length)));
+    } else if (arg === '--agents') {
+      index += 1;
+      Object.assign(agents, parseCommandLineAgents(args[index]));
+    }
+  }
+  return agents;
+}
+
+function parseCommandLineAgents(value: string | undefined): Record<string, WorkerPermissions> {
+  let parsed: unknown;
+  try {
+    parsed = value === undefined ? undefined : JSON.parse(value);
+  } catch {
+    return {};
+  }
+  if (!isRecord(parsed)) {
+    return {};
+  }
+  const agents: Record<string, WorkerPermissions> = {};
+  for (const [name, entry] of Object.entries(parsed)) {
+    if (!isRecord(entry)) {
+      continue;
+    }
+    const mode = entry.permissionMode;
+    agents[name] = {
+      ...(typeof entry.model === 'string' ? { model: entry.model } : {}),
+      ...(typeof mode === 'string' && PERMISSION_MODES.has(mode) ? { permissionMode: mode } : {}),
+      tools: stringList(entry.tools),
+      disallowedTools: stringList(entry.disallowedTools),
+      ...(typeof entry.prompt === 'string' && entry.prompt.trim()
+        ? { instructions: entry.prompt.trim() }
+        : {}),
+    };
+  }
+  return agents;
+}
+
+function stringList(value: unknown): string[] | undefined {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string')
+    ? value
+    : undefined;
+}
+
 function copy(source: Record<string, WorkerPermissions>): Record<string, WorkerPermissions> {
   return Object.assign(Object.create(null), source);
 }

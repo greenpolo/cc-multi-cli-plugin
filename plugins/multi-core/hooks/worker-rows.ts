@@ -1,7 +1,7 @@
 import type { AgentInfo, Register } from 'claude-code';
 import { atom, read } from 'claude-code';
 import { brandOfType, workerModel } from './brand.ts';
-import { isHarnessModel, isProviderWorker } from './provider.ts';
+import { isHarnessModel } from './provider.ts';
 
 // State values are named where they are read: the engine's scan reads an atom's plugin and key
 // from this file's own source, not across an import.
@@ -29,17 +29,9 @@ function resultModel(output: unknown): unknown {
   return record(output)?.resolvedModel;
 }
 
-/** The CLI's name for a provider worker's Agent input, else undefined. */
-function workerName(input: Record<string, unknown> | undefined, model: unknown) {
-  if (!input || !isProviderWorker(input.subagent_type)) {
-    return undefined;
-  }
-  return (workerModel(model)?.brand ?? brandOfType(input.subagent_type))?.name;
-}
-
-/** The name the agent list shows for an agent: its CLI for a provider worker, else its type. */
-function listName(agent: Pick<AgentInfo, 'type' | 'model'>): string {
-  return (workerModel(agent.model)?.brand ?? brandOfType(agent.type))?.name ?? agent.type;
+/** The provider model an Agent row's worker runs on, else undefined (a Claude agent). */
+function rowModel(input: Record<string, unknown> | undefined, model: unknown) {
+  return input ? workerModel(model)?.model : undefined;
 }
 
 /** `950`, `6.8k`, `12.3k`, `1.2M`, as the agent list counts tokens. */
@@ -83,11 +75,10 @@ function listBody(
 }
 
 /**
- * Keeps Claude Code's look. A worker's type is its CLI's name (`OpenAI`), which the
- * engine shows wherever it names an agent; these hooks fill the two places it would
- * not: the compact Agent row (`OpenAI(Fix tests · gpt-6-luna)`, which the engine draws
- * as a bare `Agent` for an input naming a provider model), and the agent list, which
- * also shows the run's newest action beside the task. While a
+ * Keeps Claude Code's look. A worker keeps its agent type's name wherever the engine
+ * names it; these hooks add the provider model to the compact Agent row
+ * (`Explore(Find tests · gpt-6-luna)`, which the engine draws as a bare `Agent` for an
+ * input naming a provider model), and the run's newest action to the agent list. While a
  * CLI is the main model, the spinner names it and its action. The stored input and
  * messages stay as they were.
  */
@@ -100,21 +91,18 @@ export const register = (on: Parameters<Register>[0]) => {
     // Read from state while drawing: a spawn that resolves its model redraws the row.
     const model =
       (await read($, spawnModels))[event.props.tool_use_id] ?? resultModel(event.props.output);
-    const name = workerName(input, model);
-    if (!name) {
+    const id = rowModel(input, model);
+    if (!id) {
       return next(event);
     }
-    // Only the row's words change: the engine still draws the row. The call's provider
-    // model is not one of the Agent schema's Claude aliases, and the engine draws an
-    // input its schema rejects as a bare `Agent`, so the description carries it.
+    // Only the row's words change: the engine still draws the row under the agent's type.
+    // The call's provider model is not one of the Agent schema's Claude aliases, and the
+    // engine draws an input its schema rejects as a bare `Agent`, so the description
+    // carries it.
     const { model: _named, ...drawn } = input;
-    const id = workerModel(model)?.model;
     const description = typeof input.description === 'string' ? input.description : '';
-    const shown = id && description ? `${description} · ${id}` : description;
-    return next({
-      ...event,
-      props: { ...event.props, tool: name, input: { ...drawn, description: shown } },
-    });
+    const shown = description ? `${description} · ${id}` : id;
+    return next({ ...event, props: { ...event.props, input: { ...drawn, description: shown } } });
   });
   on('ui.render', { component: 'AgentRow' }, async ($, event, next) => {
     const agent = event.props;
@@ -126,11 +114,10 @@ export const register = (on: Parameters<Register>[0]) => {
       return next(event);
     }
     const listed = (await $.agent.list()).filter((other) => other.hasRow);
-    const nameWidth =
-      Math.max(brand.name.length, ...listed.map((other) => listName(other).length)) + 2;
+    const nameWidth = Math.max(...[agent, ...listed].map((other) => other.type.length)) + 2;
     const running = agent.taskStatus === 'running';
     const body = listBody(agent, {
-      name: brand.name,
+      name: agent.type,
       nameWidth,
       step: running ? (await read($, workerSteps))[agent.id] : undefined,
       isHarness:

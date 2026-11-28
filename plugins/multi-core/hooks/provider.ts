@@ -21,8 +21,9 @@ export function providerLabel(name: string): string | undefined {
 }
 
 /**
- * The provider a worker type belongs to. A worker's type is its provider's label
- * (`Cursor`); before 0.5 it was `multi-cursor`, which a resumed transcript still names.
+ * The provider a worker type Multi once registered belongs to: its provider's label
+ * (`Cursor`), or before 0.5 `multi-cursor`. Multi registers no agent types now; a
+ * resumed transcript still names these.
  */
 export function workerProvider(type: unknown): string | undefined {
   // A desktop session's worker types are registered by this mod, so Claude Code names
@@ -31,10 +32,6 @@ export function workerProvider(type: unknown): string | undefined {
   return Object.keys(PROVIDERS).find(
     (provider) => name === PROVIDERS[provider]?.label || name === `multi-${provider}`,
   );
-}
-
-export function isProviderWorker(type: unknown): boolean {
-  return workerProvider(type) !== undefined;
 }
 
 /** These providers execute tools outside Claude Code and need policy translation. */

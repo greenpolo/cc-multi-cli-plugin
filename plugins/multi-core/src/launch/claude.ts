@@ -18,13 +18,10 @@ export function validateSessionLaunch(args: string[]) {
     args.some((arg) => arg === '--bg' || arg === '--background') ||
     ['attach', 'respawn'].includes(args[0] ?? '')
   ) {
-    // The background supervisor does not carry the gateway environment or --agents.
+    // The background supervisor does not carry the gateway environment.
     throw new Error(
       'Multi sessions must stay attached to their launcher. Exit and use --resume <session-id> to continue with a fresh gateway; whole-session background handoff is unsupported.',
     );
-  }
-  if (args.some((arg) => arg === '--agents' || arg.startsWith('--agents='))) {
-    throw new Error('This launcher supplies --agents; use agent files for additional agents.');
   }
 }
 
@@ -170,7 +167,6 @@ function hasPluginDirectory(args: readonly string[]): boolean {
 export function launcherArguments(
   args: readonly string[],
   settingsFile: string,
-  definitions: string,
   inventory: PluginPermissionInventory,
   pluginRoot: string,
 ): string[] {
@@ -178,7 +174,7 @@ export function launcherArguments(
     !hasPluginDirectory(args) && (!inventory.multiCoreEnabled || hasEmptySettingSources(args))
       ? ['--plugin-dir', pluginRoot]
       : [];
-  return ['--settings', settingsFile, '--agents', definitions, ...args, ...pluginDirectory];
+  return ['--settings', settingsFile, ...args, ...pluginDirectory];
 }
 
 function hasEmptySettingSources(args: readonly string[]): boolean {

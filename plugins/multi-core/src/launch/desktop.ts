@@ -1,6 +1,6 @@
 // What a Claude desktop app session takes from Multi. The desktop app starts Claude Code
 // itself, so no launcher runs: the mod starts the gateway (serve.ts) and reads one line
-// from it, the handshake, then sets the session's environment and registers the workers.
+// from it, the handshake, then sets the session's environment.
 
 import { loadProviders } from '../gateway/providers/adapter.ts';
 import { readInstallation, updatePickerRows } from '../install/installation.ts';
@@ -34,20 +34,10 @@ const DESKTOP_VARIABLES = [
   'MULTI_ORIG_CLAUDE_ENV_FILE',
 ] as const;
 
-/** One worker type for the mod's `$.agent.register`. */
-interface DesktopWorker {
-  name: string;
-  description: string;
-  prompt: string;
-  model: string;
-  effort?: string;
-}
-
 /** The one line serve.ts writes once its gateway listens. */
 export interface Handshake {
   /** The session's variables, by name; an empty string unsets one. */
   env: Record<string, string>;
-  workers: DesktopWorker[];
   /** Whether Claude reaches the gateway as its HTTPS proxy, which keeps Remote Control. */
   frontDoor: boolean;
   /** One line for the person, when something they can fix is off. */
@@ -65,13 +55,6 @@ export function handshake(gateway: OpenGateway, notice: string | undefined): Han
   }
   return {
     env,
-    workers: Object.entries(gateway.agents).map(([name, agent]) => ({
-      name,
-      description: agent.description,
-      prompt: agent.prompt,
-      model: agent.model,
-      ...(agent.effort ? { effort: agent.effort } : {}),
-    })),
     frontDoor: gateway.frontDoor !== undefined,
     ...(notice ? { notice } : {}),
   };

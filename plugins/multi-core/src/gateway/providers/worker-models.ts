@@ -1,6 +1,6 @@
 import { setBounded } from '../util/bounded.ts';
 import { isRecord } from '../util/record.ts';
-import { isProviderWorker, workerTypeName } from './provider.ts';
+import { isClaudeAlias } from './worker-catalog.ts';
 
 export type RememberWorkerModel = (id: string, type: string, model: string) => void;
 
@@ -12,15 +12,19 @@ export function stripWorkerModel(block: unknown, remember: RememberWorkerModel):
   const input = block.input;
   if (
     !isRecord(input) ||
-    !isProviderWorker(input.subagent_type) ||
-    typeof input.model !== 'string'
+    (input.subagent_type !== undefined && typeof input.subagent_type !== 'string') ||
+    typeof input.model !== 'string' ||
+    // A Claude alias stays for Claude Code; a provider model, which the Agent tool would
+    // refuse, is held and picks the provider (see `workerSelection`).
+    isClaudeAlias(input.model)
   ) {
     return false;
   }
   if (typeof block.id !== 'string') {
     return false;
   }
-  remember(block.id, workerTypeName(String(input.subagent_type)), input.model);
+  // The Agent tool's own default when the call names no type.
+  remember(block.id, String(input.subagent_type ?? 'general-purpose'), input.model);
   const { model: _model, ...rest } = input;
   block.input = rest;
   return true;
@@ -38,7 +42,7 @@ export class WorkerModels {
 
   selection(value: Record<string, unknown>): Record<string, unknown> {
     if (
-      !isProviderWorker(value.subagentType) ||
+      typeof value.subagentType !== 'string' ||
       value.fork ||
       typeof value.toolUseId !== 'string'
     ) {
@@ -48,9 +52,12 @@ export class WorkerModels {
     // Older clients may identify no session on Messages requests. Only those records
     // fall back to globally unique tool_use ids; identified sessions never share them.
     const held = scoped ?? this.models.get(JSON.stringify(['', value.toolUseId]));
-    return held && held.type === workerTypeName(String(value.subagentType))
-      ? { ...value, model: held.model }
-      : value;
+    if (!held || held.type !== String(value.subagentType)) {
+      return value;
+    }
+    // `heldModel` marks a model taken off the Agent call, so a provider model routes the
+    // spawn and an ordinary spawn's own model never does.
+    return { ...value, model: held.model, heldModel: true };
   }
 
   forgetSession(session: string): void {

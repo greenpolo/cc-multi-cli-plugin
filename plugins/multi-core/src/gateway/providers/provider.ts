@@ -91,35 +91,6 @@ export function providerManifest(name: string | undefined): ProviderManifest | u
   return name === undefined ? undefined : BY_NAME.get(name);
 }
 
-/** The Agent-tool type of a provider's worker: the provider's own label. */
-export function workerType(provider: string): string {
-  return BY_NAME.get(provider)?.label ?? provider;
-}
-
-/** Before 0.5 the types were `multi-<provider>`; a resumed transcript still names them. */
-const BY_WORKER_TYPE = new Map(
-  MANIFESTS.flatMap(({ name, label }) => [
-    [label, name],
-    [`multi-${name}`, name],
-  ]),
-);
-
-/**
- * The prefix Claude Code gives an agent type a plugin registers: a desktop session's
- * workers are registered by the mod (`multi-core:OpenAI`), a launched session's by `--agents`.
- */
-const REGISTERED_PREFIX = 'multi-core:';
-
-/** An Agent type as the gateway keys it: a registered worker's type without its plugin prefix. */
-export function workerTypeName(type: string): string {
-  return type.startsWith(REGISTERED_PREFIX) ? type.slice(REGISTERED_PREFIX.length) : type;
-}
-
-/** Whether an Agent type is a provider's worker (`Cursor`, or a legacy `multi-cursor`). */
-export function isProviderWorker(type: unknown): boolean {
-  return typeof type === 'string' && BY_WORKER_TYPE.has(workerTypeName(type));
-}
-
 /** The folder a provider's code lives in, for loading its adapter. */
 export function providerDirectory(name: string): string {
   return fileURLToPath(new URL(`../../../../multi-${name}/`, import.meta.url));

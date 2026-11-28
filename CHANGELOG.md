@@ -6,14 +6,29 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 
 ## Unreleased
 
-Core's gateway is sorted into folders by job, and Antigravity workers follow custom agent files.
+Agent types are Claude Code's own: any of them runs on any provider's model, and
+Antigravity follows custom agent files. Core's gateway is sorted into folders by job.
 
+- **One set of agents.** Multi no longer registers its own `OpenAI`, `Cursor`, `Zen`,
+  `Antigravity` and `Grok` agent types. Any agent type, Claude's built-ins
+  (`general-purpose`, `Explore`, ...) or your own agent files, runs on a provider when
+  the Agent call's `model` names one of its models: `Agent(subagent_type: "Explore",
+  model: "gemini-4-neon")` runs Explore on Antigravity, with Explore's tools and mode.
+  The Agent tool's description lists the models. A Claude alias still runs the type on
+  Claude, and an unknown model refuses the spawn, naming the models.
+  - **Changed for existing setups:** spawning the old types (`subagent_type: "OpenAI"`)
+    now fails as an unknown agent type; name a type and a model instead. A spawn must
+    name its model, since there is no provider default. OpenAI and Zen workers no
+    longer pin medium effort: like every worker, they take the effort the Agent call
+    names, else the session's, as Claude Code decides. In the desktop app, workers no
+    longer appear as `multi-core:OpenAI`. Your own `--agents` now pass through to
+    Claude Code, since the launcher no longer supplies that flag.
 - **Custom agents on Antigravity follow their file.** A custom Claude agent
-  (`.claude/agents/*.md`) running as an Antigravity worker lost its body, so a
-  "reviewer" agent ran as a generic agy agent. The body now replaces agy's system
-  prompt, as it replaces Claude's: Multi writes it as an agy custom agent under
-  `~/.gemini/config/agents/multi-<hash>/` and runs agy with `--agent`. The plain
-  `Antigravity` worker and Claude's built-in types keep agy's own prompt. Live check:
+  (`.claude/agents/*.md`) running on Antigravity lost its body, so a "reviewer" agent
+  ran as a generic agy agent. The body now replaces agy's system prompt, as it
+  replaces Claude's: Multi writes it as an agy custom agent under
+  `~/.gemini/config/agents/multi-<hash>/` and runs agy with `--agent`. Claude's
+  built-in types keep agy's own prompt. Live check:
   `npm run test:live:antigravity-agent`.
 
 - **Gateway folders.** The 50 files in `plugins/multi-core/src/gateway/` now sit in

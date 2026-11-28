@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { terminateProcessTree } from '../../plugins/multi-core/src/gateway/util/process-tree.ts';
-import { MODELS, OPENAI_WORKER_EFFORT } from '../../plugins/multi-openai/src/models.ts';
+import { MODELS } from '../../plugins/multi-openai/src/models.ts';
 import { isolatedEnvironment } from './environment.ts';
 
 interface Event {
@@ -43,7 +43,7 @@ assert(
   Object.values(MODELS).includes(worker),
   'Expected an OpenAI model; native Cursor compaction is not supported by this test.',
 );
-const selection = { model: worker, effort: OPENAI_WORKER_EFFORT };
+const selection = { model: worker, effort: 'medium' };
 const target = {
   ...selection,
   route: 'openai-request',

@@ -32,8 +32,8 @@ interface LaunchContext {
 export interface ConnectedProvider {
   /** The provider's `/model` rows: the curated defaults, or its whole catalog. */
   rows(fullCatalog: boolean): PickerRow[];
-  /** How a worker type picks its model and effort when the Agent call names none. */
-  worker?: { defaultId?: (ids: readonly string[]) => string | undefined; effort?: string };
+  /** The model the Agent tool's guidance lists first for this provider. */
+  worker?: { defaultId?: (ids: readonly string[]) => string | undefined };
   /** The model a session starts on when Claude itself is signed out. */
   fallbackModel?: string;
   /** Respell a model of this provider that matches no row (a context tag, say). */
