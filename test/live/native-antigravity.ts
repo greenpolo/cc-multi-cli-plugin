@@ -15,6 +15,7 @@ import { AntigravityHarness } from '../../plugins/multi-antigravity/src/harness.
 import { ensureAntigravityHooks } from '../../plugins/multi-antigravity/src/hooks.ts';
 import {
   type AntigravityModel,
+  antigravityDefaultWorkerModel,
   discoverAntigravityModels,
 } from '../../plugins/multi-antigravity/src/models.ts';
 import { antigravityPermissionPolicy } from '../../plugins/multi-antigravity/src/permissions.ts';
@@ -27,7 +28,7 @@ import type { PermissionContext } from '../../plugins/multi-core/src/gateway/mod
 const args = process.argv.slice(2);
 if (args.includes('--help')) {
   console.log(
-    'Usage: node test/live/native-antigravity.ts [--model MODEL] [--switch MODEL] [--mode auto|acceptEdits|plan|bypassPermissions] [--compact] [--children]\nDefault: two bounded Gemini turns plus a saved-response replay. Requires agy native login, --antigravity-setup, and an advertised Gemini model. Optional checks add one turn each.',
+    'Usage: node test/live/native-antigravity.ts [--model MODEL] [--switch MODEL] [--mode auto|acceptEdits|plan|bypassPermissions] [--compact] [--children]\nDefault: two bounded Gemini turns plus a saved-response replay, on the model an Antigravity worker gets by default (its low variant when agy advertises one). Requires agy native login, --antigravity-setup, and an advertised Gemini model. Optional checks add one turn each.',
   );
   process.exit(0);
 }
@@ -37,7 +38,7 @@ function option(name: string): string | undefined {
   return index === -1 ? undefined : args[index + 1];
 }
 
-const requestedModel = option('--model') ?? 'gemini-3.8-flash-low';
+const modelOption = option('--model');
 const requestedSwitch = option('--switch');
 const requestedMode = option('--mode') ?? 'auto';
 const compact = args.includes('--compact') || args.includes('--compaction');
@@ -61,6 +62,12 @@ function text(response: MessagesResponse): string {
 }
 
 const models = await discoverAntigravityModels();
+// No pinned default: agy retires models, so follow the worker default the plugin itself uses.
+const defaultId = antigravityDefaultWorkerModel(models.map(({ id }) => id));
+const requestedModel =
+  modelOption ??
+  (models.some(({ id }) => id === `${defaultId}-low`) ? `${defaultId}-low` : defaultId);
+assert(requestedModel, 'agy advertises no Gemini model to default to; pass --model');
 const model = models.find((candidate) => candidate.model === fullModel(requestedModel));
 assert(model, `Model is not advertised by agy: ${requestedModel}`);
 const switchedModel = requestedSwitch
@@ -80,6 +87,10 @@ const target = 'native-edit-once.txt';
 const nonce = randomBytes(8).toString('hex');
 const scope = `live/${randomUUID()}`;
 const toolNames: string[] = [];
+// agy 1.5.18 writes with write_file; earlier versions used write_to_file.
+const writeTools = new Set(['write_file', 'write_to_file']);
+// The same terminal-state test the harness's progress rows use (multi-antigravity/src/progress.ts).
+const terminalState = /done|complete|success|finish|error|fail|cancel|denied|reject|block/i;
 const runModels: string[] = [];
 const eventRecords: Record<string, unknown>[] = [];
 const turnRecords: Record<string, unknown>[] = [];
@@ -111,11 +122,12 @@ const run = async (options: AntigravityRunOptions) => {
         status: event.result.status,
         usage: event.result.usage,
       });
-    } else if (
-      event.step_update.tool_name &&
-      ['DONE', 'ERROR'].includes(event.step_update.state ?? '')
-    ) {
-      toolNames.push(event.step_update.tool_name);
+    } else if (event.step_update.tool_name) {
+      const { tool_name: tool, state, step_index: step } = event.step_update;
+      eventRecords.push({ event: 'step_update', step, tool, state });
+      if (terminalState.test(state ?? '')) {
+        toolNames.push(tool);
+      }
     }
     onEvent?.(event);
   };
@@ -155,7 +167,7 @@ try {
   const firstPrompt =
     requestedMode === 'plan'
       ? `Use only native read tools to inspect the workspace and report whether ${target} exists. Do not use shell, edits, MCP, or subagents.`
-      : `Use the native write_to_file tool exactly once for the normal workspace file ${target}, relative to the current workspace. Use these exact arguments: TargetFile: ${target}; IsArtifact: false; CodeContent: ${nonce}; EmptyFile: false; Overwrite: false. Do not use shell, MCP, or subagents. If it already exists, do not retry.`;
+      : `Use your native file-writing tool exactly once to create the normal workspace file ${target}, relative to the current workspace, with exactly this content and nothing else: ${nonce}. It is not an artifact. Do not use shell, MCP, or subagents. If it already exists, do not retry.`;
   const firstMessages = [{ role: 'user', content: firstPrompt }];
   const first = await turn(harness, model, firstMessages);
   const firstText = text(first);
@@ -213,7 +225,8 @@ try {
 
   if (requestedMode !== 'plan') {
     assert.equal((await readFile(path.join(cwd, target), 'utf8')).trimEnd(), nonce);
-    assert.equal(toolNames.filter((name) => name === 'write_to_file').length, 1);
+    const writes = toolNames.filter((name) => writeTools.has(name));
+    assert.equal(writes.length, 1, `Expected one native write, saw: ${toolNames.join(', ')}`);
   }
   console.log(
     `PASS: Antigravity native harness completed (${runModels.length} agy turns, ${toolNames.length} terminal tool events).`,
