@@ -7,7 +7,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { terminateProcessTree } from '../../plugins/multi-core/src/gateway/process-tree.ts';
+import { terminateProcessTree } from '../../plugins/multi-core/src/gateway/util/process-tree.ts';
 import { MODELS, OPENAI_WORKER_EFFORT } from '../../plugins/multi-openai/src/models.ts';
 import { isolatedEnvironment } from './environment.ts';
 

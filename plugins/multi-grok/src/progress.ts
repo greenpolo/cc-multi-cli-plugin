@@ -1,8 +1,5 @@
-import type {
-  NativeActionKind,
-  NativeActionTracker,
-} from '../../multi-core/src/gateway/harness-progress.ts';
-import { isRecord } from '../../multi-core/src/gateway/record.ts';
+import type { NativeActionKind, NativeActionTracker } from '../../multi-core/src/kit/harness.ts';
+import { isRecord } from '../../multi-core/src/kit/util.ts';
 import type { GrokStreamEvent, GrokToolCall } from './cli.ts';
 
 // ACP tool kinds as the Grok Build CLI reports them.

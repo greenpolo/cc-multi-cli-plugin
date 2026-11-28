@@ -5,8 +5,8 @@ import {
   promptArgumentLimitBytes,
   promptArgvSafe,
   runNativeCli,
-} from '../../multi-core/src/gateway/harness-process.ts';
-import { isRecord } from '../../multi-core/src/gateway/record.ts';
+} from '../../multi-core/src/kit/harness.ts';
+import { isRecord } from '../../multi-core/src/kit/util.ts';
 
 type AntigravityStatus =
   | 'SUCCESS'

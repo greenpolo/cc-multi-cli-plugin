@@ -1,7 +1,10 @@
 import os from 'node:os';
 import path from 'node:path';
-import { nativeMode, nativeRules } from '../../multi-core/src/gateway/harness-settings.ts';
-import type { PermissionContext } from '../../multi-core/src/gateway/mode-hook.ts';
+import {
+  nativeMode,
+  nativeRules,
+  type PermissionContext,
+} from '../../multi-core/src/kit/adapter.ts';
 
 /** Native names reachable from each mapped Claude tool. */
 /** agy's config root, which holds hooks and settings on every platform; see configRoot in hooks.ts. */

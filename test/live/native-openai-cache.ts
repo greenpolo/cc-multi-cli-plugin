@@ -5,10 +5,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import type { MessagesResponse } from '../../plugins/multi-core/src/gateway/messages.ts';
-import type { ResponsesRequest } from '../../plugins/multi-core/src/gateway/responses.ts';
-import { readSse } from '../../plugins/multi-core/src/gateway/responses.ts';
-import { createNativeGateway } from '../../plugins/multi-core/src/gateway/server.ts';
+import type { ResponsesRequest } from '../../plugins/multi-core/src/gateway/direct/responses.ts';
+import { readSse } from '../../plugins/multi-core/src/gateway/direct/responses.ts';
+import type { MessagesResponse } from '../../plugins/multi-core/src/gateway/server/messages.ts';
+import { createNativeGateway } from '../../plugins/multi-core/src/gateway/server/server.ts';
 import { isolatedEnvironment } from './environment.ts';
 import { liveProviders } from './providers.ts';
 

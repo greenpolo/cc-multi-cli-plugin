@@ -1,41 +1,34 @@
 import os from 'node:os';
 import path from 'node:path';
 import {
+  type Emit,
+  type MessagesRequest,
+  type MessagesResponse,
+  nativeSpelling,
+  type PermissionContext,
+} from '../../multi-core/src/kit/adapter.ts';
+import {
   CliHarness,
   type CliTurn,
-  digest,
-  harnessFailure,
-} from '../../multi-core/src/gateway/harness-cli.ts';
-import { commitHarnessResponse } from '../../multi-core/src/gateway/harness-completion.ts';
-import type { HarnessExchange } from '../../multi-core/src/gateway/harness-exchange.ts';
-import {
+  commitHarnessResponse,
   continuation,
+  digest,
+  type HarnessExchange,
+  HarnessModelCalls,
+  HarnessResponse,
+  type HarnessSession,
+  type HarnessSessionBase,
+  type HarnessUsageFields,
+  harnessFailure,
   historyRewound,
   interruptedNotice,
+  NativeActionTracker,
   safeText,
   stderrDiagnostics,
   terminalSuffix,
   writeNotices,
-} from '../../multi-core/src/gateway/harness-notices.ts';
-import { NativeActionTracker } from '../../multi-core/src/gateway/harness-progress.ts';
-import {
-  HarnessModelCalls,
-  HarnessResponse,
-  type HarnessUsageFields,
-} from '../../multi-core/src/gateway/harness-response.ts';
-import type {
-  HarnessSession,
-  HarnessSessionBase,
-} from '../../multi-core/src/gateway/harness-session.ts';
-import type {
-  Emit,
-  MessagesRequest,
-  MessagesResponse,
-} from '../../multi-core/src/gateway/messages.ts';
-import type { PermissionContext } from '../../multi-core/src/gateway/mode-hook.ts';
-import { nativeSpelling } from '../../multi-core/src/gateway/provider.ts';
-import { isRecord } from '../../multi-core/src/gateway/record.ts';
-import { settleOrAbort } from '../../multi-core/src/gateway/settle.ts';
+} from '../../multi-core/src/kit/harness.ts';
+import { isRecord, settleOrAbort } from '../../multi-core/src/kit/util.ts';
 import type {
   AntigravityResult,
   AntigravityRunOptions,

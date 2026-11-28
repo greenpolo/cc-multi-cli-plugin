@@ -10,54 +10,42 @@ import type {
   SDKAgent,
   TokenUsage,
 } from '@cursor/sdk';
-import type { WorkerPermissions } from '../../multi-core/src/gateway/agent-definitions.ts';
-import { boundedWait } from '../../multi-core/src/gateway/harness-cli.ts';
+import {
+  type Emit,
+  type MessagesRequest,
+  type MessagesResponse,
+  mergePermissions,
+  type PermissionContext,
+  type WorkerPermissions,
+} from '../../multi-core/src/kit/adapter.ts';
 import {
   archiveHarnessReply,
+  boundedWait,
+  type ContentBlockCheck,
   commitHarnessResponse,
-} from '../../multi-core/src/gateway/harness-completion.ts';
-import {
+  continuation,
   ExchangeRegistry,
   type HarnessEvent,
   type HarnessExchange,
-  replayPersisted,
-} from '../../multi-core/src/gateway/harness-exchange.ts';
-import {
-  continuation,
-  harnessHistoryHash,
-  historyRewound,
-  interruptedNotice,
-  terminalSuffix,
-  writeNotices,
-} from '../../multi-core/src/gateway/harness-notices.ts';
-import {
-  NativeActionTracker,
-  type NativeProgressObserver,
-} from '../../multi-core/src/gateway/harness-progress.ts';
-import {
   HarnessResponse,
-  type HarnessUsageFields,
-} from '../../multi-core/src/gateway/harness-response.ts';
-import {
-  type ContentBlockCheck,
-  HarnessBusyError,
   type HarnessSession,
   type HarnessSessionBase,
   HarnessSessionStore,
   type HarnessTurnLease,
+  type HarnessUsageFields,
+  harnessHistoryHash,
+  historyRewound,
+  interruptedNotice,
   isHash,
+  NativeActionTracker,
+  type NativeProgressObserver,
   readJson,
+  replayPersisted,
+  terminalSuffix,
   textContentBlock,
-} from '../../multi-core/src/gateway/harness-session.ts';
-import { mergePermissions } from '../../multi-core/src/gateway/harness-settings.ts';
-import type {
-  Emit,
-  MessagesRequest,
-  MessagesResponse,
-} from '../../multi-core/src/gateway/messages.ts';
-import type { PermissionContext } from '../../multi-core/src/gateway/mode-hook.ts';
-import { isRecord } from '../../multi-core/src/gateway/record.ts';
-import { settleOrAbort } from '../../multi-core/src/gateway/settle.ts';
+  writeNotices,
+} from '../../multi-core/src/kit/harness.ts';
+import { isRecord, settleOrAbort } from '../../multi-core/src/kit/util.ts';
 import { CursorProviderError, cursorRunError } from './errors.ts';
 import { type CursorModelOption, cursorSelection } from './models.ts';
 import { cursorNativePermissions, cursorPermissionPolicy } from './permissions.ts';
@@ -570,13 +558,9 @@ export class CursorHarness {
     }
   }
 
-  /** One turn at a time per agent: a prompt that arrives during a run is refused. */
-  private async takeTurn(scope: string, signal: AbortSignal): Promise<TurnLease> {
-    try {
-      return await this.store.acquireLease(this.identity(scope), signal);
-    } catch (error) {
-      throw error instanceof HarnessBusyError ? new CursorProviderError(error) : error;
-    }
+  /** One turn at a time per agent: a prompt that arrives during a run waits for it. */
+  private takeTurn(scope: string, signal: AbortSignal): Promise<TurnLease> {
+    return this.store.acquireLease(this.identity(scope), signal);
   }
 
   /** Attach the native SDK agent the record names, or create its first one. */

@@ -1,38 +1,32 @@
 import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
-import {
-  CliHarness,
-  type CliTurn,
-  digest,
-  harnessFailure,
-} from '../../multi-core/src/gateway/harness-cli.ts';
-import { commitHarnessResponse } from '../../multi-core/src/gateway/harness-completion.ts';
-import type { HarnessExchange } from '../../multi-core/src/gateway/harness-exchange.ts';
-import {
-  continuation,
-  historyRewound,
-  interruptedNotice,
-  stderrDiagnostics,
-  writeNotices,
-} from '../../multi-core/src/gateway/harness-notices.ts';
-import { NativeActionTracker } from '../../multi-core/src/gateway/harness-progress.ts';
-import type { HarnessUsageFields } from '../../multi-core/src/gateway/harness-response.ts';
-import {
-  HarnessModelCalls,
-  HarnessResponse,
-} from '../../multi-core/src/gateway/harness-response.ts';
-import type {
-  HarnessSession,
-  HarnessSessionBase,
-} from '../../multi-core/src/gateway/harness-session.ts';
 import type {
   Emit,
   MessagesRequest,
   MessagesResponse,
-} from '../../multi-core/src/gateway/messages.ts';
-import type { PermissionContext } from '../../multi-core/src/gateway/mode-hook.ts';
-import { settleOrAbort } from '../../multi-core/src/gateway/settle.ts';
+  PermissionContext,
+} from '../../multi-core/src/kit/adapter.ts';
+import {
+  CliHarness,
+  type CliTurn,
+  commitHarnessResponse,
+  continuation,
+  digest,
+  type HarnessExchange,
+  HarnessModelCalls,
+  HarnessResponse,
+  type HarnessSession,
+  type HarnessSessionBase,
+  type HarnessUsageFields,
+  harnessFailure,
+  historyRewound,
+  interruptedNotice,
+  NativeActionTracker,
+  stderrDiagnostics,
+  writeNotices,
+} from '../../multi-core/src/kit/harness.ts';
+import { settleOrAbort } from '../../multi-core/src/kit/util.ts';
 import type { GrokRunOptions, GrokRunResult, GrokStreamEvent, GrokUsage } from './cli.ts';
 import { runGrok } from './cli.ts';
 import { grokFailureAdvice } from './errors.ts';

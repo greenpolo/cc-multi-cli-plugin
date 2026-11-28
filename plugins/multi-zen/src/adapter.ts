@@ -1,4 +1,4 @@
-import type { ProviderAdapter } from '../../multi-core/src/gateway/provider-adapter.ts';
+import type { ProviderAdapter } from '../../multi-core/src/kit/adapter.ts';
 import { readZenKey, saveZenKey, validateZenKey } from './auth.ts';
 import { prepareZenRequest, zenSignaturePrefixes } from './gateway-request.ts';
 import {

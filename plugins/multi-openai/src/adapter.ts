@@ -1,6 +1,6 @@
 import os from 'node:os';
 import path from 'node:path';
-import type { ProviderAdapter } from '../../multi-core/src/gateway/provider-adapter.ts';
+import type { ProviderAdapter } from '../../multi-core/src/kit/adapter.ts';
 import { readCodexAuth } from './auth.ts';
 import { openaiSignaturePrefixes, prepareOpenAIRequest } from './gateway-request.ts';
 import { MODELS, OPENAI_DEFAULT_WORKER_MODEL, OPENAI_WORKER_EFFORT } from './models.ts';

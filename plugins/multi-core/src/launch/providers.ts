@@ -1,12 +1,12 @@
 // The providers of this launch: which are enabled, which connect, what each one's native
 // runs answer to, and the launcher flags each one owns.
 
-import { readHarnessSettings } from '../gateway/harness-settings.ts';
 import {
   type ConnectedProvider,
   type LoadedProvider,
   loadProviders,
-} from '../gateway/provider-adapter.ts';
+} from '../gateway/providers/adapter.ts';
+import { readHarnessSettings } from '../gateway/providers/harness-settings.ts';
 import { providerSelection } from '../install/plugins.ts';
 import type { LaunchSettings } from './picker.ts';
 

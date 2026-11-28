@@ -1,5 +1,5 @@
 // Whether the launched Claude Code reaches the gateway as its HTTPS proxy (the front door,
-// gateway/front-door.ts) or through ANTHROPIC_BASE_URL, and the files the front door needs.
+// gateway/server/front-door.ts) or through ANTHROPIC_BASE_URL, and the files the front door needs.
 //
 // The front door keeps Claude Code first-party, which is what Remote Control requires, so it
 // is used whenever Claude could use Remote Control at all: a claude.ai login, no API key, no
@@ -8,8 +8,8 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import type http from 'node:http';
 import path from 'node:path';
-import { bypassesProxy, FRONT_DOOR_HOST, openFrontDoor } from '../gateway/front-door.ts';
-import { type ServerCertificate, selfSignedCertificate } from '../gateway/self-signed.ts';
+import { bypassesProxy, FRONT_DOOR_HOST, openFrontDoor } from '../gateway/server/front-door.ts';
+import { type ServerCertificate, selfSignedCertificate } from '../gateway/server/self-signed.ts';
 
 /** What the launched Claude Code needs to use the front door. */
 export interface FrontDoorFiles {

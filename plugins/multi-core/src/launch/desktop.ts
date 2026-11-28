@@ -2,7 +2,7 @@
 // itself, so no launcher runs: the mod starts the gateway (serve.ts) and reads one line
 // from it, the handshake, then sets the session's environment and registers the workers.
 
-import { loadProviders } from '../gateway/provider-adapter.ts';
+import { loadProviders } from '../gateway/providers/adapter.ts';
 import { readInstallation, updatePickerRows } from '../install/installation.ts';
 import type { OpenGateway } from './gateway.ts';
 import { filterPicker, pickerSettings } from './picker.ts';

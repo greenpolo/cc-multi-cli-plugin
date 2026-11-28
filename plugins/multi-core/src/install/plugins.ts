@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
-import { executableInvocation } from '../gateway/executable.ts';
+import { executableInvocation } from '../gateway/util/executable.ts';
 
 const MARKETPLACE = 'cc-multi-cli-plugin';
 interface Plugin {

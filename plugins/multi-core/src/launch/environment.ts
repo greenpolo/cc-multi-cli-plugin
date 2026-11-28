@@ -4,7 +4,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { nestedClaudeShim, withPathPrefix } from '../gateway/nested-env.ts';
 import {
   needsEnvProxy,
   rememberOriginalEnvironment,
@@ -12,6 +11,7 @@ import {
   withoutGateway,
 } from '../install/process.ts';
 import type { FrontDoorFiles } from './front-door.ts';
+import { nestedClaudeShim, withPathPrefix } from './nested-env.ts';
 
 /**
  * CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC also blocks the plugin worker's loopback call
@@ -84,7 +84,7 @@ function baseUrlTransport(origin: NodeJS.ProcessEnv, gatewayUrl: string) {
 }
 
 /**
- * The gateway as Claude Code's HTTPS proxy (gateway/front-door.ts): the base URL stays
+ * The gateway as Claude Code's HTTPS proxy (gateway/server/front-door.ts): the base URL stays
  * Anthropic's, so Claude Code stays first-party and keeps Remote Control. Loopback stays
  * direct, for the mod's control-plane calls.
  */

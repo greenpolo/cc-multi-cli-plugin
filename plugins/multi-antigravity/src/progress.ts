@@ -1,9 +1,9 @@
 import type {
+  HarnessModelCalls,
   NativeActionKind,
   NativeActionTracker,
-} from '../../multi-core/src/gateway/harness-progress.ts';
-import type { HarnessModelCalls } from '../../multi-core/src/gateway/harness-response.ts';
-import { isRecord } from '../../multi-core/src/gateway/record.ts';
+} from '../../multi-core/src/kit/harness.ts';
+import { isRecord } from '../../multi-core/src/kit/util.ts';
 import { type AntigravityStreamEvent, parseAntigravityUsage } from './cli.ts';
 
 type StepUpdate = Extract<AntigravityStreamEvent, { event: 'step_update' }>['step_update'];

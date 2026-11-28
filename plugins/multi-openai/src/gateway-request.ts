@@ -1,18 +1,15 @@
 import { createHash } from 'node:crypto';
-import type { GatewayFetch } from '../../multi-core/src/gateway/fetch.ts';
-import type {
-  PreparedRequest,
-  ProviderRequestInput,
-} from '../../multi-core/src/gateway/provider-request.ts';
-import { ProviderAuthError } from '../../multi-core/src/gateway/provider-request.ts';
-import { isRecord } from '../../multi-core/src/gateway/record.ts';
 import {
+  estimateInputTokens,
   fromResponses,
   OPENAI_SIGNATURE_PREFIX,
+  originalToolNames,
+  type PreparedRequest,
+  ProviderAuthError,
+  type ProviderRequestInput,
   toResponses,
-} from '../../multi-core/src/gateway/responses.ts';
-import { estimateInputTokens } from '../../multi-core/src/gateway/tokens.ts';
-import { originalToolNames } from '../../multi-core/src/gateway/tools.ts';
+} from '../../multi-core/src/kit/direct.ts';
+import { type GatewayFetch, isRecord } from '../../multi-core/src/kit/util.ts';
 import { CodexAuthError, codexRequest } from './auth.ts';
 import { openaiInstructions } from './instructions.ts';
 import { MODELS } from './models.ts';

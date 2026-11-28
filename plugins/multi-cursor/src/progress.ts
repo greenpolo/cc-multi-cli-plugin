@@ -1,9 +1,9 @@
 import type { InteractionUpdate } from '@cursor/sdk';
-import type { DerivedMirror } from '../../multi-core/src/gateway/display-rows.ts';
 import type {
+  DerivedMirror,
   NativeActionKind,
   NativeActionTracker,
-} from '../../multi-core/src/gateway/harness-progress.ts';
+} from '../../multi-core/src/kit/harness.ts';
 
 type ToolCall = Extract<InteractionUpdate, { type: 'tool-call-started' }>['toolCall'];
 type Success = Extract<NonNullable<ToolCall['result']>, { status: 'success' }>['value'];

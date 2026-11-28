@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
-import { executableInvocation, UnsafeCommandArgumentError } from '../gateway/executable.ts';
-import { terminateProcessTree } from '../gateway/process-tree.ts';
+import { executableInvocation, UnsafeCommandArgumentError } from '../gateway/util/executable.ts';
+import { terminateProcessTree } from '../gateway/util/process-tree.ts';
 
 export interface RunOptions {
   platform?: NodeJS.Platform;

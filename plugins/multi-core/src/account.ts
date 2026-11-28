@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
-import { providerManifest, providerManifests } from './gateway/provider.ts';
-import { loadProvider } from './gateway/provider-adapter.ts';
+import { loadProvider } from './gateway/providers/adapter.ts';
+import { providerManifest, providerManifests } from './gateway/providers/provider.ts';
 import { providerSelection } from './install/plugins.ts';
 import { run } from './install/process.ts';
 

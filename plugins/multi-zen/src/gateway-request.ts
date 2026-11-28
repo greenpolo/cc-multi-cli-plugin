@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
-import type { GatewayFetch } from '../../multi-core/src/gateway/fetch.ts';
-import type {
-  PreparedRequest,
-  ProviderRequestInput,
-} from '../../multi-core/src/gateway/provider-request.ts';
-import { fromResponses } from '../../multi-core/src/gateway/responses.ts';
-import { originalToolNames } from '../../multi-core/src/gateway/tools.ts';
+import {
+  fromResponses,
+  originalToolNames,
+  type PreparedRequest,
+  type ProviderRequestInput,
+} from '../../multi-core/src/kit/direct.ts';
+import type { GatewayFetch } from '../../multi-core/src/kit/util.ts';
 import { fromChat, ZEN_SIGNATURE_PREFIXES } from './chat.ts';
 import { zenRequest } from './request.ts';
 
