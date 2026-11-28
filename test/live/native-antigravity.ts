@@ -64,9 +64,9 @@ function text(response: MessagesResponse): string {
 const models = await discoverAntigravityModels();
 // No pinned default: agy retires models, so follow the worker default the plugin itself uses.
 const defaultId = antigravityDefaultWorkerModel(models.map(({ id }) => id));
-const requestedModel =
-  modelOption ??
-  (models.some(({ id }) => id === `${defaultId}-low`) ? `${defaultId}-low` : defaultId);
+// agy may list only effort-suffixed rows (gemini-4-neon-xhigh); run the cheapest one.
+const lowId = defaultId && `${defaultId.replace(/-(low|medium|high|xhigh|max)$/, '')}-low`;
+const requestedModel = modelOption ?? (models.some(({ id }) => id === lowId) ? lowId : defaultId);
 assert(requestedModel, 'agy advertises no Gemini model to default to; pass --model');
 const model = models.find((candidate) => candidate.model === fullModel(requestedModel));
 assert(model, `Model is not advertised by agy: ${requestedModel}`);
