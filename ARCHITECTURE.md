@@ -151,8 +151,9 @@ The worker keeps its type: its tools, disallowed tools and permission mode apply
 Claude, and a custom agent's body becomes its instructions. Direct providers (OpenAI,
 Zen) get it as Claude Code's own system prompt; Antigravity runs it as an agy custom
 agent; Cursor and Grok keep their own prompt. A built-in type keeps the CLI's own prompt,
-as Claude keeps its default. Effort is never part of a model name: workers apply the
-session's `/effort`, validated by the provider.
+as Claude keeps its default. Effort is never part of a model name: a worker runs at the
+effort Claude Code sends for it (the Agent call's `effort`, else the session's), which
+Multi passes through untouched and the provider validates.
 
 ## Execution contracts per provider
 

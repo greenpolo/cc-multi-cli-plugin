@@ -3,7 +3,7 @@
  * own (its built-ins and the person's agent files); Multi adds none. An Agent call's
  * `model` names one of these, and the provider that owns it runs the worker. The list
  * is the session's picker rows, the models the person can already select with /model.
- * Effort is never part of a model name; the request's effort (the session's /effort)
+ * Effort is never part of a model name; the request's effort (the Agent call's, else the session's)
  * applies, validated by the provider.
  */
 

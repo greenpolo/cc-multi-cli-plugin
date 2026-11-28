@@ -151,7 +151,7 @@ try {
         : '"route":"anthropic","status":200',
     ),
   );
-  // A worker runs at the effort Claude Code sends for it (the session's /effort).
+  // A worker runs at the effort Claude Code sends for it (the Agent call's, else the session's).
   const model = cursor ? cursor.model : workerModel;
   const routeModel = cursor ? model : `multi/openai/${model}`;
   assert(diagnostics.includes(`"model":"${routeModel}"`));

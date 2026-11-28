@@ -41,14 +41,11 @@ The default variant order is medium, high, then low. `/effort` accepts only an
 advertised low, medium, or high variant. Unknown models and unavailable effort
 variants fail explicitly.
 
-Workers: the Agent tool's `Antigravity` type runs any row above, except
-an id that only adds an effort suffix to another listed row (`<base>-high`
-beside `<base>`) — that stays selectable through `/effort`, not through
-`model`. Pass `model: <id>` (for example `model: gemini-4-argon`) to pick a
-model, or omit `model` to run the newest Gemini generation, Pro before Flash
-at the same version (for example `gemini-4-argon` when 4 is newest).
-Effort is never part of the model name: the session's `/effort` applies, and
-Antigravity picks its advertised low/medium/high variant from it.
+Workers: any agent type runs on a row above when the Agent call passes
+`model: <id>` (for example `model: gemini-4-argon`), except an id that only adds an
+effort suffix to another listed row (`<base>-high` beside `<base>`). Effort is never
+part of the model name: the worker runs at the Agent call's `effort`, else the
+session's, and Antigravity picks its advertised low/medium/high variant from it.
 
 ### Context window
 

@@ -18,8 +18,9 @@ Antigravity follows custom agent files. Core's gateway is sorted into folders by
   Claude, and an unknown model refuses the spawn, naming the models.
   - **Changed for existing setups:** spawning the old types (`subagent_type: "OpenAI"`)
     now fails as an unknown agent type; name a type and a model instead. A spawn must
-    name its model, since there is no provider default. OpenAI and Zen workers apply
-    the session's `/effort` instead of a fixed medium. In the desktop app, workers no
+    name its model, since there is no provider default. OpenAI and Zen workers no
+    longer pin medium effort: like every worker, they take the effort the Agent call
+    names, else the session's, as Claude Code decides. In the desktop app, workers no
     longer appear as `multi-core:OpenAI`. Your own `--agents` now pass through to
     Claude Code, since the launcher no longer supplies that flag.
 - **Custom agents on Antigravity follow their file.** A custom Claude agent
