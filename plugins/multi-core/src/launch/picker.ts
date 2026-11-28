@@ -3,7 +3,8 @@
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { nativeSpelling, providerOf } from '../gateway/provider.ts';
+import { providerOf } from '../gateway/providers/provider.ts';
+import { nativeSpelling } from '../gateway/providers/spelling.ts';
 import type { ConnectedProviders } from './providers.ts';
 
 /** One `/model` entry the launched session offers. */

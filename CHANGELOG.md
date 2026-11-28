@@ -4,6 +4,25 @@ Entries record changes when they were made, including superseded decisions.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 [README.md](README.md) for current capabilities.
 
+## Unreleased
+
+Core's gateway is sorted into folders by job, with nothing changed in how Multi behaves.
+
+- **Gateway folders.** The 50 files in `plugins/multi-core/src/gateway/` now sit in
+  `server/`, `mod/`, `providers/`, `direct/`, `harness/` and `util/`;
+  `nested-env.ts` moved to `launch/`. Files in `harness/` and `mod/` lost their
+  `harness-` and `mod-` prefixes.
+- **One way into core for providers.** Provider folders import core only through
+  `plugins/multi-core/src/kit/` (`adapter.ts`, `util.ts`, `direct.ts`, `harness.ts`)
+  instead of 31 separate core files, so core can move its files without touching a
+  provider. The Antigravity permission hook, which runs on every agy tool call, still
+  loads only the light permission readers.
+- **Install.** Setup now copies the bootstrap's two helper files to `gateway/util/`
+  beside the installed shims; uninstall removes them there and at the old location.
+- **Docs match the code on busy sessions.** A second request to a harness that is
+  running a turn waits for it and then runs; ARCHITECTURE.md and comments still said
+  it was refused. The unused `HarnessBusyError` is gone.
+
 ## 0.4.4 — 2026-11-27
 
 Fewer wasted tokens and no leftover refusals, from an audit of everything Multi adds.

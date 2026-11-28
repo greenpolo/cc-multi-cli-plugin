@@ -7,17 +7,17 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import type { Server } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { ModBridge } from '../gateway/mod/bridge.ts';
+import { ReceiptLedger } from '../gateway/mod/receipts.ts';
+import type { LoadedProvider } from '../gateway/providers/adapter.ts';
 import {
   loadWorkerPermissions,
   type PluginPermissionInventory,
-} from '../gateway/agent-definitions.ts';
-import { ModBridge } from '../gateway/mod-bridge.ts';
-import { PermissionModes } from '../gateway/mode-hook.ts';
-import type { LoadedProvider } from '../gateway/provider-adapter.ts';
-import { ReceiptLedger } from '../gateway/receipts.ts';
-import type { ServerCertificate } from '../gateway/self-signed.ts';
-import type { GatewayEvent } from '../gateway/server.ts';
-import { createNativeGateway } from '../gateway/server.ts';
+} from '../gateway/providers/agent-definitions.ts';
+import { PermissionModes } from '../gateway/providers/mode-hook.ts';
+import type { ServerCertificate } from '../gateway/server/self-signed.ts';
+import type { GatewayEvent } from '../gateway/server/server.ts';
+import { createNativeGateway } from '../gateway/server/server.ts';
 import { withoutGateway } from '../install/process.ts';
 import { gatewayEnvironment } from './environment.ts';
 import { type FrontDoorFiles, prepareFrontDoor } from './front-door.ts';

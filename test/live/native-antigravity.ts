@@ -18,11 +18,11 @@ import {
   discoverAntigravityModels,
 } from '../../plugins/multi-antigravity/src/models.ts';
 import { antigravityPermissionPolicy } from '../../plugins/multi-antigravity/src/permissions.ts';
+import type { PermissionContext } from '../../plugins/multi-core/src/gateway/providers/mode-hook.ts';
 import type {
   MessagesRequest,
   MessagesResponse,
-} from '../../plugins/multi-core/src/gateway/messages.ts';
-import type { PermissionContext } from '../../plugins/multi-core/src/gateway/mode-hook.ts';
+} from '../../plugins/multi-core/src/gateway/server/messages.ts';
 
 const args = process.argv.slice(2);
 if (args.includes('--help')) {

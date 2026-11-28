@@ -1,10 +1,10 @@
 // Connects real provider adapters for a live check that drives the gateway in-process.
 
-import { providerManifest } from '../../plugins/multi-core/src/gateway/provider.ts';
 import {
   type ConnectedProvider,
   loadProvider,
-} from '../../plugins/multi-core/src/gateway/provider-adapter.ts';
+} from '../../plugins/multi-core/src/gateway/providers/adapter.ts';
+import { providerManifest } from '../../plugins/multi-core/src/gateway/providers/provider.ts';
 
 export async function liveProviders(
   names: readonly string[],

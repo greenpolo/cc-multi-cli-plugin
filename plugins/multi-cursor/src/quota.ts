@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { getDefaultSdkAuthPath } from '@cursor/sdk';
-import { isRecord } from '../../multi-core/src/gateway/record.ts';
+import { isRecord } from '../../multi-core/src/kit/util.ts';
 
 export interface CursorQuotaUsage {
   billingCycleStart?: string;

@@ -2,8 +2,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { atomicWriteFile } from '../../multi-core/src/gateway/atomic-write.ts';
-import { lockStateFile } from '../../multi-core/src/gateway/state-lock.ts';
+import { atomicWriteFile, lockStateFile } from '../../multi-core/src/kit/util.ts';
 
 const namespace = 'multi-cli-antigravity';
 /** Long enough for a concurrent launch's read and atomic rewrite of the hook file. */

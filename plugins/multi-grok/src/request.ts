@@ -1,6 +1,5 @@
-import { harnessHistoryHash } from '../../multi-core/src/gateway/harness-notices.ts';
-import { prepareNativePrompt } from '../../multi-core/src/gateway/harness-prompt.ts';
-import type { MessagesRequest } from '../../multi-core/src/gateway/messages.ts';
+import type { MessagesRequest } from '../../multi-core/src/kit/adapter.ts';
+import { harnessHistoryHash, prepareNativePrompt } from '../../multi-core/src/kit/harness.ts';
 
 const PREAMBLE =
   'You are the Grok Build coding agent displayed inside Claude Code. Complete the task ' +

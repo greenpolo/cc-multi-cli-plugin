@@ -1,4 +1,4 @@
-// The front door's installed certificate (gateway/front-door.ts): one per installation, made
+// The front door's installed certificate (gateway/server/front-door.ts): one per installation, made
 // by setup and trusted by Claude Code through the `NODE_EXTRA_CA_CERTS` its settings name.
 // A session started by the Claude desktop app reads that variable once, at its own start,
 // before any mod runs, so a gateway the mod starts can be its proxy only with a certificate
@@ -7,8 +7,8 @@
 import { X509Certificate } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { FRONT_DOOR_HOST } from '../gateway/front-door.ts';
-import { type ServerCertificate, selfSignedCertificate } from '../gateway/self-signed.ts';
+import { FRONT_DOOR_HOST } from '../gateway/server/front-door.ts';
+import { type ServerCertificate, selfSignedCertificate } from '../gateway/server/self-signed.ts';
 import { installationDirectory } from '../install/installation.ts';
 
 /** How long an installed certificate lasts; setup makes a new one when it nears its end. */

@@ -1,14 +1,14 @@
 import type { SDKUserMessage } from '@cursor/sdk';
+import type { MessagesRequest } from '../../multi-core/src/kit/adapter.ts';
 import {
+  estimateTextTokens,
+  isDirectToolAvailable,
   type NormalizedConversationItem,
   normalizeConversation,
   textContent,
-} from '../../multi-core/src/gateway/conversation.ts';
-import { isDirectToolAvailable } from '../../multi-core/src/gateway/direct-tools.ts';
-import { withoutClaudeCatalogues } from '../../multi-core/src/gateway/harness-prompt.ts';
-import type { MessagesRequest } from '../../multi-core/src/gateway/messages.ts';
-import { isRecord } from '../../multi-core/src/gateway/record.ts';
-import { estimateTextTokens } from '../../multi-core/src/gateway/tokens.ts';
+} from '../../multi-core/src/kit/direct.ts';
+import { withoutClaudeCatalogues } from '../../multi-core/src/kit/harness.ts';
+import { isRecord } from '../../multi-core/src/kit/util.ts';
 
 function validateControls(body: MessagesRequest) {
   if (

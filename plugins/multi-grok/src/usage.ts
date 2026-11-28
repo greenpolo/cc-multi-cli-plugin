@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { isRecord } from '../../multi-core/src/gateway/record.ts';
+import { isRecord } from '../../multi-core/src/kit/util.ts';
 
 /**
  * Grok Build exposes no account quota endpoint, so the useful account fact is the

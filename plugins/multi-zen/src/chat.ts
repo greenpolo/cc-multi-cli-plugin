@@ -1,7 +1,3 @@
-import {
-  isAnthropicAdvisorTool,
-  isDirectToolAvailable,
-} from '../../multi-core/src/gateway/direct-tools.ts';
 import type {
   ContentBlock,
   Emit,
@@ -9,14 +5,18 @@ import type {
   MessagesResponse,
   ResponseContentBlock,
   StopReason,
-} from '../../multi-core/src/gateway/messages.ts';
-import { isRecord } from '../../multi-core/src/gateway/record.ts';
-import { prefixSafeLength, readSse } from '../../multi-core/src/gateway/responses.ts';
-import { callId, toolName } from '../../multi-core/src/gateway/tools.ts';
+} from '../../multi-core/src/kit/adapter.ts';
 import {
+  callId,
+  isAnthropicAdvisorTool,
+  isDirectToolAvailable,
+  prefixSafeLength,
   type RememberWorkerModel,
+  readSse,
   stripWorkerModel,
-} from '../../multi-core/src/gateway/worker-models.ts';
+  toolName,
+} from '../../multi-core/src/kit/direct.ts';
+import { isRecord } from '../../multi-core/src/kit/util.ts';
 
 const SIGNATURE_PREFIX = 'multi-zen-chat:';
 export const ZEN_RESPONSES_SIGNATURE_PREFIX = 'multi-zen-responses:';

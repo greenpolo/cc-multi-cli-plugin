@@ -1,6 +1,5 @@
-import { resolveExecutable } from '../../multi-core/src/gateway/executable.ts';
-import { mergePermissions } from '../../multi-core/src/gateway/harness-settings.ts';
-import type { ProviderAdapter } from '../../multi-core/src/gateway/provider-adapter.ts';
+import { mergePermissions, type ProviderAdapter } from '../../multi-core/src/kit/adapter.ts';
+import { resolveExecutable } from '../../multi-core/src/kit/util.ts';
 import { AntigravityHarness } from './harness.ts';
 import { ensureAntigravityHooks, installAntigravityHook } from './hooks.ts';
 import {

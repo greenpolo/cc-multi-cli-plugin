@@ -4,8 +4,8 @@ import { realpathSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { executableInvocation, resolveExecutable } from './gateway/executable.ts';
-import { loadProviders } from './gateway/provider-adapter.ts';
+import { loadProviders } from './gateway/providers/adapter.ts';
+import { executableInvocation, resolveExecutable } from './gateway/util/executable.ts';
 import { installedCertificate } from './launch/certificate.ts';
 import {
   anthropicSignedIn,

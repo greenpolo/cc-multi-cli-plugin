@@ -1,8 +1,8 @@
 // Opt-in live check. Sends only synthetic text/images through the Codex subscription.
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import type { MessagesResponse } from '../../plugins/multi-core/src/gateway/messages.ts';
-import { createNativeGateway } from '../../plugins/multi-core/src/gateway/server.ts';
+import type { MessagesResponse } from '../../plugins/multi-core/src/gateway/server/messages.ts';
+import { createNativeGateway } from '../../plugins/multi-core/src/gateway/server/server.ts';
 import { liveProviders } from './providers.ts';
 
 // Generated 64x64 solid red and blue PNGs; no external image fetches.

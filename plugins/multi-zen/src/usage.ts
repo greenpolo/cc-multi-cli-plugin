@@ -1,4 +1,4 @@
-import { isRecord } from '../../multi-core/src/gateway/record.ts';
+import { isRecord } from '../../multi-core/src/kit/util.ts';
 import { readZenKey, validateZenKey, type ZenAuthPathOptions } from './auth.ts';
 
 interface ZenQuotaWindow {

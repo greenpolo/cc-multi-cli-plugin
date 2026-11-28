@@ -1,10 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import {
-  executableInvocation,
-  resolveExecutable,
-} from '../../multi-core/src/gateway/executable.ts';
-import type { Effort } from '../../multi-core/src/gateway/responses.ts';
+import type { Effort } from '../../multi-core/src/kit/adapter.ts';
+import { executableInvocation, resolveExecutable } from '../../multi-core/src/kit/util.ts';
 import { grokEnvironment } from './cli.ts';
 
 /**

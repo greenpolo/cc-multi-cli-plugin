@@ -1,10 +1,10 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import {
   executableInvocation,
+  isRecord,
   resolveExecutable,
-} from '../../multi-core/src/gateway/executable.ts';
-import { terminateProcessTree } from '../../multi-core/src/gateway/process-tree.ts';
-import { isRecord } from '../../multi-core/src/gateway/record.ts';
+  terminateProcessTree,
+} from '../../multi-core/src/kit/util.ts';
 
 interface AntigravityQuotaBucket {
   id: string;

@@ -1,10 +1,11 @@
-import type { MessagesRequest } from '../../multi-core/src/gateway/messages.ts';
-import type {
-  ResponsesInputContent,
-  ResponsesRequest,
-} from '../../multi-core/src/gateway/responses.ts';
-import { toResponses } from '../../multi-core/src/gateway/responses.ts';
-import { estimateInputTokens, estimateTextTokens } from '../../multi-core/src/gateway/tokens.ts';
+import type { MessagesRequest } from '../../multi-core/src/kit/adapter.ts';
+import {
+  estimateInputTokens,
+  estimateTextTokens,
+  type ResponsesInputContent,
+  type ResponsesRequest,
+  toResponses,
+} from '../../multi-core/src/kit/direct.ts';
 import { toChat, ZEN_RESPONSES_SIGNATURE_PREFIX } from './chat.ts';
 import type { ZenModel } from './models.ts';
 import { zenModel } from './models.ts';
