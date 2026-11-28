@@ -4,7 +4,7 @@
 // (launch/desktop.ts) and ends when the mod asks (`/multi/mod/stop`), when the Claude Code
 // that started it is gone, or when it is killed.
 
-import { loadProviders } from './gateway/provider-adapter.ts';
+import { loadProviders } from './gateway/providers/adapter.ts';
 import { updatePickerRows } from './install/installation.ts';
 import { installedCertificate, trusts } from './launch/certificate.ts';
 import { pluginInventoryOrEmpty } from './launch/claude.ts';

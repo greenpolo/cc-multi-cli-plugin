@@ -5,8 +5,11 @@ import { execFile } from 'node:child_process';
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { type PluginPermissionInventory, pluginPermissions } from '../gateway/agent-definitions.ts';
-import { executableInvocation, resolveExecutable } from '../gateway/executable.ts';
+import {
+  type PluginPermissionInventory,
+  pluginPermissions,
+} from '../gateway/providers/agent-definitions.ts';
+import { executableInvocation, resolveExecutable } from '../gateway/util/executable.ts';
 
 export const claudeExecutable = process.env.MULTI_REAL_CLAUDE;
 

@@ -161,7 +161,7 @@ function normalizeModels(value: string | undefined, previous?: string): string |
   // /model and pastes here. Accept it and store the untagged ID, which is the stable one:
   // it still names the row whether or not the tag is switched on later. The strip is
   // spelled out rather than imported because this file is installed on its own, with no
-  // sibling plugin sources beside it; `nativeSpelling()` in gateway/provider.ts is the
+  // sibling plugin sources beside it; `nativeSpelling()` in gateway/providers/spelling.ts is the
   // canonical definition.
   const persisted = models.map((model) => model.replace(/\[1m\]$/i, ''));
   for (const model of persisted) {
@@ -343,10 +343,11 @@ async function writeRuntime(
       await copyFile(origin, destination);
     }
   }
-  const gatewayDirectory = path.join(directory, '..', 'gateway');
+  // bootstrap.ts reaches these through `../gateway/util/`, the same path as in the plugin.
+  const gatewayDirectory = path.join(directory, '..', 'gateway', 'util');
   await mkdir(gatewayDirectory, { recursive: true });
   for (const file of ['executable.ts', 'process-tree.ts']) {
-    const origin = fileURLToPath(new URL(`../gateway/${file}`, import.meta.url));
+    const origin = fileURLToPath(new URL(`../gateway/util/${file}`, import.meta.url));
     await copyFile(origin, path.join(gatewayDirectory, file));
   }
   const bootstrap = path.join(directory, 'bootstrap.ts');
@@ -617,6 +618,9 @@ export async function uninstall(
   for (const file of [
     ...files,
     'state.json',
+    '../gateway/util/executable.ts',
+    '../gateway/util/process-tree.ts',
+    // Where earlier installs put them.
     '../gateway/executable.ts',
     '../gateway/process-tree.ts',
     ...immediate.map((file) => path.relative(directory, file)),

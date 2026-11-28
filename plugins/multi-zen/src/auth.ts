@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { isRecord } from '../../multi-core/src/gateway/record.ts';
+import { isRecord } from '../../multi-core/src/kit/util.ts';
 
 class ZenAuthError extends Error {}
 

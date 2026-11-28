@@ -145,7 +145,7 @@ The implementation is deliberately split:
 | `plugins/multi-core/hooks/rows.ts` | Register, gate, answer and draw the display rows of native harness actions. |
 | `plugins/multi-core/hooks/rows-view.ts` | Draw a display row as the Claude Code built-in it mirrors. |
 | `plugins/multi-core/hooks/worker-rows.ts`, `brand.ts` | Name a Multi worker for its CLI in the engine's own Agent row, agent list row and spinner, from one table of CLI names. |
-| `plugins/multi-core/src/gateway/mod-*.ts`, `display-rows.ts`, `worker-catalog.ts` | Authenticate and bound Mod routes for policy, model/worker state, lifecycle, display rows, compaction, usage, and receipts; resolve the Agent tool's `model` against each provider's worker catalog. |
+| `plugins/multi-core/src/gateway/mod/*.ts`, `providers/worker-catalog.ts` | Authenticate and bound Mod routes for policy, model/worker state, lifecycle, display rows, compaction, usage, and receipts; resolve the Agent tool's `model` against each provider's worker catalog. |
 | Provider adapters | Supply provider execution, state, authentication, and usage readers; never introduce a competing Claude Code UI channel. |
 
 Current usage UI follows the upstream shape: `command.run` opens a Pane,
@@ -204,7 +204,7 @@ built-in's names (`file_path`, `command`, `pattern`, `path`, `glob`,
 `native` (strings cut at 2,000 characters, 32 keys; a written file or an edit's two
 sides at 16 KiB), `failed: true` marks a failed action, and `multi_row` is a
 128-bit token the gateway issues for that row, that session, and that tool_use id.
-The mapping is `mirroredInput` in `display-rows.ts`, one table for every harness:
+The mapping is `mirroredInput` in `mod/display-rows.ts`, one table for every harness:
 
 | Built-in (`kind`) | Cursor SDK | Antigravity (`agy`) | Grok | Mirrored fields |
 | --- | --- | --- | --- | --- |

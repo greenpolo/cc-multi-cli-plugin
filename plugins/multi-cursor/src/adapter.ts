@@ -1,4 +1,4 @@
-import type { ProviderAdapter } from '../../multi-core/src/gateway/provider-adapter.ts';
+import type { ProviderAdapter } from '../../multi-core/src/kit/adapter.ts';
 import { CursorHarness } from './harness.ts';
 import {
   CURSOR_DEFAULT_WORKER_MODEL,

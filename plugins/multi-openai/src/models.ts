@@ -1,4 +1,4 @@
-import type { Effort } from '../../multi-core/src/gateway/responses.ts';
+import type { Effort } from '../../multi-core/src/kit/adapter.ts';
 
 export const MODELS = {
   'openai-sol': 'gpt-6.2-sol',

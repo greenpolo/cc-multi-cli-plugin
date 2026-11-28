@@ -1,4 +1,4 @@
-import type { ProviderUsageReader } from '../../multi-core/src/gateway/provider-usage.ts';
+import type { ProviderUsageReader } from '../../multi-core/src/kit/adapter.ts';
 import { formatCursorQuota, readCursorQuota } from './quota.ts';
 import { readCursorAccountUsage } from './usage.ts';
 

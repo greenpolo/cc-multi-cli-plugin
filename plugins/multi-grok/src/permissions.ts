@@ -1,5 +1,8 @@
-import { nativeMode, nativeRules } from '../../multi-core/src/gateway/harness-settings.ts';
-import type { PermissionContext } from '../../multi-core/src/gateway/mode-hook.ts';
+import {
+  nativeMode,
+  nativeRules,
+  type PermissionContext,
+} from '../../multi-core/src/kit/adapter.ts';
 import type { GrokPermissionMode } from './cli.ts';
 
 /**

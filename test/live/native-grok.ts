@@ -7,11 +7,11 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import type { PermissionContext } from '../../plugins/multi-core/src/gateway/providers/mode-hook.ts';
 import type {
   MessagesRequest,
   MessagesResponse,
-} from '../../plugins/multi-core/src/gateway/messages.ts';
-import type { PermissionContext } from '../../plugins/multi-core/src/gateway/mode-hook.ts';
+} from '../../plugins/multi-core/src/gateway/server/messages.ts';
 import type { GrokRunOptions, GrokStreamEvent } from '../../plugins/multi-grok/src/cli.ts';
 import { runGrok } from '../../plugins/multi-grok/src/cli.ts';
 import { GrokHarness } from '../../plugins/multi-grok/src/harness.ts';

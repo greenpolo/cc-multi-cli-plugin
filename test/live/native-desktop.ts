@@ -14,7 +14,7 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { terminateProcessTree } from '../../plugins/multi-core/src/gateway/process-tree.ts';
+import { terminateProcessTree } from '../../plugins/multi-core/src/gateway/util/process-tree.ts';
 import {
   certificateFiles,
   installedCertificate,

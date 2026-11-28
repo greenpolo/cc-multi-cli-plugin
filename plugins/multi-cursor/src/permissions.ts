@@ -1,8 +1,11 @@
 import { realpath } from 'node:fs/promises';
 import path from 'node:path';
 import type { AgentModeOption, AgentOptions, ToolName } from '@cursor/sdk';
-import { nativeMode, nativeRules } from '../../multi-core/src/gateway/harness-settings.ts';
-import type { PermissionContext } from '../../multi-core/src/gateway/mode-hook.ts';
+import {
+  nativeMode,
+  nativeRules,
+  type PermissionContext,
+} from '../../multi-core/src/kit/adapter.ts';
 
 /** Cursor tools reachable from each Claude tool. */
 const TOOL_MAP: Readonly<Record<string, readonly ToolName[]>> = {

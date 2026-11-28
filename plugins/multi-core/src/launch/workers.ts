@@ -1,12 +1,12 @@
 // The Agent types the launched session registers: one worker per connected provider.
 
-import { providerManifest } from '../gateway/provider.ts';
-import type { Effort } from '../gateway/responses.ts';
+import { providerManifest } from '../gateway/providers/provider.ts';
 import {
   buildWorkerCatalog,
   type WorkerCatalog,
   workerDescription,
-} from '../gateway/worker-catalog.ts';
+} from '../gateway/providers/worker-catalog.ts';
+import type { Effort } from '../gateway/server/messages.ts';
 import type { ConnectedProviders } from './providers.ts';
 
 /**

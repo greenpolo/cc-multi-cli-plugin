@@ -5,11 +5,11 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { Agent, type AgentOptions, Cursor } from '@cursor/sdk';
-import type { MessagesRequest } from '../../plugins/multi-core/src/gateway/messages.ts';
 import {
   type PermissionContext,
   PermissionModes,
-} from '../../plugins/multi-core/src/gateway/mode-hook.ts';
+} from '../../plugins/multi-core/src/gateway/providers/mode-hook.ts';
+import type { MessagesRequest } from '../../plugins/multi-core/src/gateway/server/messages.ts';
 import { CursorHarness } from '../../plugins/multi-cursor/src/harness.ts';
 import { cursorModelOptions } from '../../plugins/multi-cursor/src/models.ts';
 import { removeTemporary } from '../temporary.ts';

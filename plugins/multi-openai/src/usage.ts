@@ -3,10 +3,10 @@ import path from 'node:path';
 import { createInterface } from 'node:readline';
 import {
   executableInvocation,
+  isRecord,
   resolveExecutable,
-} from '../../multi-core/src/gateway/executable.ts';
-import { terminateProcessTree } from '../../multi-core/src/gateway/process-tree.ts';
-import { isRecord } from '../../multi-core/src/gateway/record.ts';
+  terminateProcessTree,
+} from '../../multi-core/src/kit/util.ts';
 
 interface CodexQuotaWindow {
   label: string;
