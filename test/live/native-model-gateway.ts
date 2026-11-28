@@ -151,9 +151,8 @@ try {
         : '"route":"anthropic","status":200',
     ),
   );
-  const { model, effort } = cursor
-    ? { model: cursor.model, effort: undefined }
-    : { model: workerModel, effort: 'medium' };
+  // A worker runs at the effort Claude Code sends for it (the session's /effort).
+  const model = cursor ? cursor.model : workerModel;
   const routeModel = cursor ? model : `multi/openai/${model}`;
   assert(diagnostics.includes(`"model":"${routeModel}"`));
   const requests: TraceEvent[] = diagnostics
@@ -163,8 +162,8 @@ try {
     .filter((event: TraceEvent) => event.route === (cursor ? 'cursor' : 'openai-request'));
   assert(requests.length >= (cursor ? 2 : 3), 'Expected external dispatch and completion');
   assert(
-    requests.every((request) => request.model === model && (cursor || request.effort === effort)),
-    'Wrong upstream model or effort',
+    requests.every((request) => request.model === model),
+    'Wrong upstream model',
   );
   if (cursor) {
     assert(
@@ -176,7 +175,7 @@ try {
     assert(diagnostics.includes('"tools":["Edit"]'));
   }
   console.log(
-    `PASS: real ${parent} parent + ${worker} (${model}${effort ? `, ${effort}` : ''}) + native Read/Edit + completion.`,
+    `PASS: real ${parent} parent + general-purpose on ${worker} (${model}) + native Read/Edit + completion.`,
   );
 } finally {
   await removeTemporary(cwd);

@@ -34,14 +34,14 @@ declare module 'claude-code' {
       policy: MultiCorePolicy;
       /** The model each loop last stepped on or was registered with, by agent id (`main` for the main loop). */
       agentModels: Record<string, string>;
-      /** The model a provider worker resolved to, by its Agent call's tool_use_id. */
+      /** The provider model a worker resolved to, by its Agent call's tool_use_id. */
       spawnModels: Record<string, string>;
       /** A harness run's newest action, by agent id (`main` for the main loop), while it runs. */
       workerSteps: Record<string, string>;
       /** Agent types positively classified as Claude-loop on a Claude model. */
       claudeTypes: string[];
-      /** Provider worker types (`Cursor`, `OpenAI`, ...) the model is offered. */
-      offeredProviders: string[];
+      /** Spawns routed to a provider model, by agent type, until each one's start is reported. */
+      routedSpawns: Record<string, number>;
       displayTools: MultiCoreDisplayTools;
       /** The usage pane's props, by session id. */
       usagePanes: Record<string, MultiCoreUsagePane>;
