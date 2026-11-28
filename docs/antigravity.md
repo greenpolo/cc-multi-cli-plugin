@@ -134,11 +134,31 @@ a turn is running waits for it and then runs. A resent copy of the running reque
 (Claude Code retrying after a dropped connection) reattaches to the running turn
 instead of starting the same native actions again.
 
+## Agent definitions and context files
+
+A custom Claude agent (a `.claude/agents/*.md` file from you, the project or a
+plugin) running as an Antigravity worker follows its file as it would in Claude:
+the Markdown body replaces agy's own system prompt. agy has no system-prompt flag,
+so Multi writes the body as an agy custom agent,
+`~/.gemini/config/agents/multi-<hash>/agent.md`, and runs `agy --agent multi-<hash>`.
+The name is a hash of the body, so identical agents share one file; nothing is written
+into your project. The plain `Antigravity` worker, the `/model` session and Claude's
+built-in agent types keep agy's own prompt, as Claude keeps its default. The agent's
+`tools`, `disallowedTools`, `permissionMode` and `model` follow the rules above, not
+agy's agent settings.
+
+CLAUDE.md and memory reach agy in the conversation as they reach Claude, and an
+agent's `omitClaudeMd: true` leaves them out the same way. agy also reads
+`GEMINI.md`, `AGENTS.md` and `.agents/rules/` from the workspace up to the repository
+root on every run, custom agent or not; agy has no switch to stop it.
+
 ## Config and hook paths per OS
 
 | OS | Global hook file | Settings file |
 | --- | --- | --- |
 | Linux, macOS and Windows | `~/.gemini/config/hooks.json` | `~/.gemini/antigravity-cli/settings.json` |
+
+Custom agent bodies go in `~/.gemini/config/agents/multi-<hash>/` on every OS.
 
 On Windows `~` is `%USERPROFILE%`. Earlier releases wrote the hook under
 `%LOCALAPPDATA%\gemini`, which `agy` does not read, so on Windows no Claude rule
