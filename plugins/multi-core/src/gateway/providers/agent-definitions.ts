@@ -14,8 +14,15 @@ export interface WorkerPermissions {
   disallowedTools?: string[];
   /** What a native run is told about settings it could not take over. */
   notice?: string;
+  /**
+   * A custom agent file's Markdown body: Claude Code makes it the agent's whole system
+   * prompt, so a native harness that can replace its own prompt uses it instead. Built-in
+   * types and Multi's own worker types have none and keep the CLI's native prompt.
+   */
+  instructions?: string;
 }
 
+const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 const PERMISSION_MODES = new Set([
   'default',
   'acceptEdits',
@@ -120,7 +127,7 @@ async function agentFiles(directory: string): Promise<string[]> {
 
 async function readDefinition(file: string): Promise<[string, WorkerPermissions]> {
   const source = await readFile(file, 'utf8');
-  const frontmatter = source.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+  const frontmatter = source.match(FRONTMATTER);
   if (!frontmatter) {
     throw new Error(`Agent definition ${file} has no YAML frontmatter`);
   }
@@ -154,8 +161,15 @@ async function readDefinition(file: string): Promise<[string, WorkerPermissions]
       permissionMode,
       tools: toolList(definition.tools, file, 'tools'),
       disallowedTools: toolList(definition.disallowedTools, file, 'disallowedTools'),
+      ...agentBody(source, frontmatter),
     },
   ];
+}
+
+/** The Markdown after the frontmatter, as Claude Code reads it: trimmed, absent when empty. */
+function agentBody(source: string, frontmatter: RegExpMatchArray): { instructions?: string } {
+  const body = source.slice(frontmatter[0].length).trim();
+  return body ? { instructions: body } : {};
 }
 
 function toolList(value: unknown, file: string, field: string): string[] | undefined {
@@ -314,7 +328,7 @@ const reportedMalformed = new Set<string>();
  */
 async function pluginDefinition(file: string): Promise<[string, WorkerPermissions]> {
   const source = await readFile(file, 'utf8');
-  const frontmatter = source.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+  const frontmatter = source.match(FRONTMATTER);
   const value = lenientFrontmatter(frontmatter?.[1] ?? '');
   const name = typeof value?.name === 'string' ? value.name : path.basename(file, '.md');
   try {
@@ -327,6 +341,7 @@ async function pluginDefinition(file: string): Promise<[string, WorkerPermission
       {
         tools: toolList(value.tools, file, 'tools'),
         disallowedTools: toolList(value.disallowedTools, file, 'disallowedTools'),
+        ...(frontmatter ? agentBody(source, frontmatter) : {}),
       },
     ];
   } catch (error) {

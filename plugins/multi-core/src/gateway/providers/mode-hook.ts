@@ -135,6 +135,7 @@ export class PermissionModes {
       permissionMode: context.permissionMode,
       tools: context.tools?.slice(),
       disallowedTools: context.disallowedTools?.slice(),
+      instructions: context.instructions,
     });
   }
 
@@ -161,6 +162,8 @@ export class PermissionModes {
       model: selection.model,
       // Only an explicit mode is stored; an inherited one follows the session at resolve time.
       permissionMode: definition.permissionMode,
+      // The worker's own agent body only; a parent's never passes down.
+      instructions: definition.instructions,
     });
   }
 

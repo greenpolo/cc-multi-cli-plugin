@@ -96,6 +96,7 @@ the provider is signed in. For Claude Mods hook or surface changes, also run
 | `npm run test:live:auto-mode` | Native Auto mode | Provider login under test |
 | `npm run test:live:permissions` | Native permissions | Claude and provider login |
 | `npm run test:live:antigravity` | Antigravity CLI harness | `agy` login |
+| `npm run test:live:antigravity-agent` | A custom agent's body replaces agy's system prompt | `agy` login |
 | `npm run test:live:grok` | Grok Build CLI harness | Grok Build login |
 | `npm run test:live:front-door` | Gateway as Claude Code's proxy (Remote Control path) and an OpenAI worker | Claude and Codex login |
 | `npm run test:live:desktop` | A desktop app session (the app's bundled Claude Code and environment) served by the mod: an OpenAI worker, the front door once setup installed its certificate, and the gateway ending with the session | Claude and Codex login |

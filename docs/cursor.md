@@ -44,6 +44,11 @@ Claude tools. Cursor loads your own Cursor setup (its MCP servers, rules, hooks 
 plugins) and keeps its subagents; Claude's deny rules remove the matching Cursor
 tools, and Plan removes shell, edits, subagents, MCP and image generation.
 
+A custom Claude agent (a `.claude/agents/*.md` file) running as a Cursor worker
+keeps Cursor's own system prompt: its body is not forwarded yet. CLAUDE.md and memory
+arrive in the conversation, as in Claude, and Cursor also loads its rules, `AGENTS.md`
+included, through its setting sources.
+
 Claude and OpenAI parents can spawn Cursor workers. Each worker has its own
 SDK state. Worktree workers use their canonical workspace for SDK execution and
 policy checks. Cancellation reaches the native SDK run.

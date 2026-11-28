@@ -29,6 +29,7 @@ import {
   writeNotices,
 } from '../../multi-core/src/kit/harness.ts';
 import { isRecord, settleOrAbort } from '../../multi-core/src/kit/util.ts';
+import { antigravityAgentsDirectory, ensureAntigravityAgent } from './agents.ts';
 import type {
   AntigravityResult,
   AntigravityRunOptions,
@@ -74,6 +75,10 @@ function modelEffort(model: AntigravityModel): AntigravityRunOptions['effort'] {
   return suffix === 'low' || suffix === 'medium' || suffix === 'high' ? suffix : undefined;
 }
 
+function customAgent(context: PermissionContext | undefined) {
+  return { customAgent: context?.instructions !== undefined };
+}
+
 function deniedForRun(policy: AntigravityPolicy, context: PermissionContext) {
   return context.compaction === undefined ? policy.denied : antigravityCompactionDenyList();
 }
@@ -102,6 +107,7 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
   private readonly models: readonly AntigravityModel[];
   private readonly run: AntigravityRunner;
   private readonly checkPermissions: CheckAntigravityPermissions;
+  private readonly agentsDirectory: string;
   private unindexedSteps = 0;
 
   constructor(
@@ -115,12 +121,14 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
       run = runAntigravity,
       checkPermissions,
       platform = process.platform,
+      agentsDirectory = antigravityAgentsDirectory({ platform }),
     }: {
       cwd?: string;
       stateDirectory?: string;
       run?: AntigravityRunner;
       checkPermissions?: CheckAntigravityPermissions;
       platform?: NodeJS.Platform;
+      agentsDirectory?: string;
     } = {},
   ) {
     super({
@@ -141,15 +149,16 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
     this.models = models;
     this.run = run;
     this.checkPermissions = checkPermissions ?? missingPermissions;
+    this.agentsDirectory = agentsDirectory;
   }
 
   protected selection(body: MessagesRequest) {
     return selectAntigravityModel(this.models, body.model, body.output_config?.effort);
   }
 
-  validate(body: MessagesRequest) {
+  validate(body: MessagesRequest, context?: PermissionContext) {
     const model = this.selection(body);
-    return prepareAntigravityRequest(body, model.id).inputTokens;
+    return prepareAntigravityRequest(body, model.id, customAgent(context)).inputTokens;
   }
 
   protected requestKey(body: MessagesRequest) {
@@ -208,7 +217,16 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
     const signal = exchange.controller.signal;
     let initConversationId: string | undefined;
     try {
-      const prepared = prepareAntigravityRequest({ ...body, messages }, model.id);
+      const prepared = prepareAntigravityRequest(
+        { ...body, messages },
+        model.id,
+        customAgent(context),
+      );
+      // A custom Claude agent's body replaces agy's own system prompt, as it replaces Claude's.
+      const agent =
+        context.instructions === undefined
+          ? undefined
+          : await ensureAntigravityAgent(context.instructions, this.agentsDirectory);
       if (session.saved.interrupted) {
         prepared.prompt = `${interruptedNotice(TAG)}\n\n${prepared.prompt}`;
       }
@@ -247,6 +265,7 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
           model: model.id,
           effort: modelEffort(model),
           ...(session.saved.conversationId ? { conversation: session.saved.conversationId } : {}),
+          ...(agent ? { agent } : {}),
           ...(policy.plan ? { mode: 'plan' as const } : {}),
           env: nativeEnvironment(nativeDenied, nativeAllowed),
           signal,

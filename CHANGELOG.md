@@ -6,7 +6,15 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 
 ## Unreleased
 
-Core's gateway is sorted into folders by job, with nothing changed in how Multi behaves.
+Core's gateway is sorted into folders by job, and Antigravity workers follow custom agent files.
+
+- **Custom agents on Antigravity follow their file.** A custom Claude agent
+  (`.claude/agents/*.md`) running as an Antigravity worker lost its body, so a
+  "reviewer" agent ran as a generic agy agent. The body now replaces agy's system
+  prompt, as it replaces Claude's: Multi writes it as an agy custom agent under
+  `~/.gemini/config/agents/multi-<hash>/` and runs agy with `--agent`. The plain
+  `Antigravity` worker and Claude's built-in types keep agy's own prompt. Live check:
+  `npm run test:live:antigravity-agent`.
 
 - **Gateway folders.** The 50 files in `plugins/multi-core/src/gateway/` now sit in
   `server/`, `mod/`, `providers/`, `direct/`, `harness/` and `util/`;
