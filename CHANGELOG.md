@@ -4,10 +4,9 @@ Entries record changes when they were made, including superseded decisions.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 [README.md](README.md) for current capabilities.
 
-## Unreleased
+## 0.4.5 — 2026-11-30
 
-Agent types are Claude Code's own: any of them runs on any provider's model, and
-Antigravity follows custom agent files. Core's gateway is sorted into folders by job.
+Agent types are Claude Code's own: any of them runs on any provider's model, and Antigravity follows custom agent files. Core's gateway is sorted into folders by job.
 
 - **One set of agents.** Multi no longer registers its own `OpenAI`, `Cursor`, `Zen`,
   `Antigravity` and `Grok` agent types. Any agent type, Claude's built-ins
