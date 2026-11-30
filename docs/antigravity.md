@@ -134,17 +134,15 @@ instead of starting the same native actions again.
 ## Agent definitions and context files
 
 A custom Claude agent (a `.claude/agents/*.md` file from you, the project or a
-plugin) running as an Antigravity worker follows its file as it would in Claude:
-the Markdown body replaces agy's own system prompt. agy has no system-prompt flag,
-so Multi writes the body as an agy custom agent,
-`~/.gemini/config/agents/multi-<hash>/agent.md`, and runs `agy --agent multi-<hash>`.
-The name is a hash of the body, so identical agents share one file; nothing is written
-into your project. agy gives an agent that lists no tools only read tools, so the file
-lists agy's default tools and the agent works like a plain run, limited by Claude's
-rules as above. agy still lists these agents in `agy agents`. The `/model` session and Claude's
-built-in agent types keep agy's own prompt, as Claude keeps its default. The agent's
-`tools`, `disallowedTools`, `permissionMode` and `model` follow the rules above, not
-agy's agent settings.
+plugin) running as an Antigravity worker follows its file: the Markdown body opens the
+first message of the agy conversation, inside `<agent-instructions>`, and the agy
+conversation keeps it for later turns. agy's own system prompt stays underneath. agy can
+replace its system prompt only with a custom agy agent (`--agent`), and since agy 1.5.17
+a run with `--agent` costs four times the Gemini quota per token
+([antigravity-cli#1890](https://github.com/google-antigravity/antigravity-cli/issues/1890)),
+so Multi does not use it. The `/model` session and Claude's built-in agent types get no
+such block. The agent's `tools`, `disallowedTools`, `permissionMode` and `model` follow
+the rules above.
 
 CLAUDE.md and memory reach agy in the conversation as they reach Claude, and an
 agent's `omitClaudeMd: true` leaves them out the same way. agy also reads
@@ -156,8 +154,6 @@ root on every run, custom agent or not; agy has no switch to stop it.
 | OS | Global hook file | Settings file |
 | --- | --- | --- |
 | Linux, macOS and Windows | `~/.gemini/config/hooks.json` | `~/.gemini/antigravity-cli/settings.json` |
-
-Custom agent bodies go in `~/.gemini/config/agents/multi-<hash>/` on every OS.
 
 On Windows `~` is `%USERPROFILE%`. Earlier releases wrote the hook under
 `%LOCALAPPDATA%\gemini`, which `agy` does not read, so on Windows no Claude rule

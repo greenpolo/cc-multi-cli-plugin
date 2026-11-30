@@ -71,7 +71,6 @@ export interface AntigravityRunOptions {
   model?: string;
   effort?: 'low' | 'medium' | 'high';
   conversation?: string;
-  agent?: string;
   mode?: 'plan';
   newProject?: boolean;
   printTimeout?: string;
@@ -156,9 +155,6 @@ function antigravityArguments(options: AntigravityRunOptions, promptOnStdin: boo
   }
   if (options.conversation) {
     args.push('--conversation', options.conversation);
-  }
-  if (options.agent) {
-    args.push('--agent', options.agent);
   }
   args.push('--add-dir', options.cwd);
   if (options.newProject ?? !options.conversation) {

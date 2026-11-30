@@ -23,7 +23,7 @@ function configRoot(options: AntigravityPathOptions = {}): string {
 }
 
 /** agy's global config folder, `~/.gemini/config`: hooks and custom agents live here. */
-export function antigravityConfigDirectory(options: AntigravityPathOptions = {}): string {
+function antigravityConfigDirectory(options: AntigravityPathOptions = {}): string {
   const join =
     (options.platform ?? process.platform) === 'win32' ? path.win32.join : path.posix.join;
   return join(configRoot(options), 'config');
