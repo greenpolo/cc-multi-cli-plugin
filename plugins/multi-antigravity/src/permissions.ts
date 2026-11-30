@@ -55,6 +55,80 @@ const TOOL_MAP = {
   NotebookEdit: ['notebook_edit'],
 } as const;
 
+/**
+ * agy 1.5.20's model lists, searches and reads folders only through `run_command`: it no
+ * longer calls `list_dir`, `find_by_name` or `grep_search`, though `init` still names them.
+ * So where Claude grants Read, Grep or Glob but not Bash (Plan, or an agent such as Explore
+ * whose tools are Read/Grep/Glob), a shell command still runs when every stage of it is
+ * one of these read-only commands, each needing the Claude tool it stands for. Formatting
+ * stages need none. Redirection, variables, subexpressions and script blocks are refused.
+ */
+const READ_COMMANDS: Record<string, readonly string[]> = {
+  ...Object.fromEntries(
+    [
+      'get-childitem',
+      'gci',
+      'ls',
+      'dir',
+      'get-item',
+      'gi',
+      'test-path',
+      'resolve-path',
+      'get-location',
+      'pwd',
+    ].map((name) => [name, ['Glob', 'Read']]),
+  ),
+  ...Object.fromEntries(
+    ['get-content', 'gc', 'cat', 'type', 'head', 'tail', 'wc'].map((name) => [name, ['Read']]),
+  ),
+  ...Object.fromEntries(
+    ['select-string', 'sls', 'findstr', 'grep'].map((name) => [name, ['Grep']]),
+  ),
+  ...Object.fromEntries(
+    [
+      'select-object',
+      'sort-object',
+      'measure-object',
+      'format-table',
+      'format-list',
+      'format-wide',
+      'out-string',
+    ].map((name) => [name, []]),
+  ),
+};
+
+/** Characters that redirect, chain, substitute or run code in PowerShell, cmd or sh. */
+const SHELL_SYNTAX = /[;&<>`$(){}[\]\r\n]|\|\|/;
+
+const READ_SHELL_TOOLS = ['Read', 'Grep', 'Glob'] as const;
+
+const COMMAND_KEYS = ['CommandLine', 'commandLine', 'command', 'Command', 'cmd'];
+
+function commandLine(parameters: unknown): string | undefined {
+  return parameters && typeof parameters === 'object'
+    ? firstString(parameters as Record<string, unknown>, COMMAND_KEYS)
+    : undefined;
+}
+
+/** True when each `|` stage is a bare read-only command whose Claude tool is granted. */
+function readOnlyCommand(command: string, granted: readonly string[]): boolean {
+  if (SHELL_SYNTAX.test(command)) {
+    return false;
+  }
+  const stages = command.split('|').map((stage) => stage.trim());
+  return stages.every((stage) => {
+    const name =
+      stage
+        .split(/\s+/, 1)[0]
+        ?.toLowerCase()
+        .replace(/\.exe$/, '') ?? '';
+    const needs = Object.hasOwn(READ_COMMANDS, name) ? READ_COMMANDS[name] : undefined;
+    return (
+      needs !== undefined && (needs.length === 0 || needs.some((tool) => granted.includes(tool)))
+    );
+  });
+}
+
 const PLAN_DENIED_CLAUDE_TOOLS = new Set(['Bash', 'Edit', 'Write', 'NotebookEdit']);
 
 /**
@@ -127,6 +201,11 @@ export interface AntigravityPolicy {
   plan: boolean;
   /** Said only where the run differs from Claude's own behaviour. */
   notice?: string;
+  /**
+   * Claude's Read, Grep and Glob grants, present when `run_command` is otherwise excluded:
+   * it still runs read-only commands they cover (see `readOnlyCommand`).
+   */
+  readShell?: string[];
 }
 
 function isMcpRule(rule: string): boolean {
@@ -153,13 +232,21 @@ export function antigravityPermissionPolicy(context: PermissionContext): Antigra
   const notice =
     [plan ? PLAN_NOTICE : undefined, native.notice, context.notice].filter(Boolean).join(' ') ||
     undefined;
+  const readShell = readShellGrants(context, denied);
+  const extra = readShell ? { readShell } : {};
   if (plan) {
     // Plan is an allowlist: a tool agy announces later, or one no Claude tool maps to, is denied.
     const readOnly = PLAN_READ_ONLY.filter((tool) => !denied.has(tool));
-    return { denied: [...denied], allowed: [...readOnly, ...CONTROL_TOOLS], plan, notice };
+    return {
+      denied: [...denied],
+      allowed: [...readOnly, ...CONTROL_TOOLS],
+      plan,
+      notice,
+      ...extra,
+    };
   }
   if (allowed === undefined) {
-    return { denied: [...denied], plan, notice };
+    return { denied: [...denied], plan, notice, ...extra };
   }
   // An explicit tool list admits the mapped tools it names and the MCP tools its
   // `mcp__` entries match; agy's other tools have no Claude name to list.
@@ -172,7 +259,21 @@ export function antigravityPermissionPolicy(context: PermissionContext): Antigra
     allowed: [...mapped, ...CONTROL_TOOLS, ...mcpGrants],
     plan,
     notice,
+    ...extra,
   };
+}
+
+/** Read, Grep and Glob grants when `run_command` is excluded; none when it runs or nothing reads. */
+function readShellGrants(context: PermissionContext, denied: Set<string>): string[] | undefined {
+  const { allowed } = nativeRules(context);
+  const bashExcluded = denied.has('run_command') || (allowed !== undefined && !allowed.has('Bash'));
+  if (!bashExcluded) {
+    return undefined;
+  }
+  const grants = READ_SHELL_TOOLS.filter((tool) =>
+    TOOL_MAP[tool].some((native) => !denied.has(native)),
+  );
+  return grants.length ? grants : undefined;
 }
 
 /** Every native tool this gateway knows. Used for tool-free turns. */
@@ -325,6 +426,27 @@ function excludedByPolicy(
   );
 }
 
+const POLICY_DENIAL = {
+  decision: 'deny',
+  reason: 'Claude session policy excludes this native Antigravity tool.',
+} as const;
+
+/** An excluded `run_command` still runs a read-only command Claude's Read, Grep or Glob covers. */
+function readShellDecision(name: string, parameters: unknown, serializedReadShell?: string) {
+  if (name !== 'run_command' || serializedReadShell === undefined) {
+    return POLICY_DENIAL;
+  }
+  const granted = toolList(serializedReadShell);
+  const command = commandLine(parameters);
+  if (command !== undefined && readOnlyCommand(command, granted)) {
+    return undefined;
+  }
+  return {
+    decision: 'deny',
+    reason: `Claude session policy allows only read-only shell commands here (${granted.join(', ')}): one listing, reading or search command such as Get-ChildItem -Recurse, Get-Content or Select-String, optionally piped to Select-Object or Sort-Object, with no redirection, variables, parentheses or script blocks.`,
+  } as const;
+}
+
 function hookCwd(input: object): string | undefined {
   return 'cwd' in input && typeof input.cwd === 'string' ? input.cwd : undefined;
 }
@@ -334,7 +456,7 @@ export function antigravityToolDecision(
   input: unknown,
   serializedPolicy?: string,
   serializedAllowed?: string,
-  options: { protectedRoots?: string[] } = {},
+  options: { protectedRoots?: string[]; serializedReadShell?: string } = {},
 ) {
   if (serializedPolicy === undefined) {
     return undefined;
@@ -352,10 +474,7 @@ export function antigravityToolDecision(
     // agy sends a call's arguments as `args` (agy 1.5.18); older builds used `parameters`.
     const parameters = toolArguments(call);
     if (excludedByPolicy(call.name, parameters, denied, allowed)) {
-      return {
-        decision: 'deny',
-        reason: 'Claude session policy excludes this native Antigravity tool.',
-      };
+      return readShellDecision(call.name, parameters, options.serializedReadShell);
     }
     // The guard keeps a run from rewriting the hook that enforces the user's own rules, so
     // it applies only while such a rule is in force; with none, agy may write anywhere.

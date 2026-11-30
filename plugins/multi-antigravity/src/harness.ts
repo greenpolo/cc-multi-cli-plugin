@@ -83,13 +83,26 @@ function deniedForRun(policy: AntigravityPolicy, context: PermissionContext) {
   return context.compaction === undefined ? policy.denied : antigravityCompactionDenyList();
 }
 
-function nativeEnvironment(denied: string[], allowed: string[] | undefined) {
+function nativeEnvironment({
+  nativeDenied: denied,
+  nativeAllowed: allowed,
+  nativeReadShell: readShell,
+}: ReturnType<typeof policyForRun>) {
   const env: NodeJS.ProcessEnv = { ...process.env, MULTI_ANTIGRAVITY_DENY: JSON.stringify(denied) };
   delete env.MULTI_ANTIGRAVITY_ALLOW;
+  delete env.MULTI_ANTIGRAVITY_READ_SHELL;
   if (allowed) {
     env.MULTI_ANTIGRAVITY_ALLOW = JSON.stringify(allowed);
   }
+  if (readShell) {
+    env.MULTI_ANTIGRAVITY_READ_SHELL = JSON.stringify(readShell);
+  }
   return env;
+}
+
+/** A compaction turn runs no tools, so no shell command is admitted either. */
+function readShellForRun(policy: AntigravityPolicy, context: PermissionContext) {
+  return context.compaction === undefined ? policy.readShell : undefined;
 }
 
 /** A compaction turn is tool-free: nothing is allowed, whatever the catalog adds. */
@@ -101,6 +114,16 @@ function noticeForRun(policy: AntigravityPolicy, context: PermissionContext) {
   return context.compaction === undefined
     ? policy.notice
     : 'Compaction summary; native tools disabled.';
+}
+
+/** What a turn passes to agy's hook, and the notice it opens with. */
+function policyForRun(policy: AntigravityPolicy, context: PermissionContext) {
+  return {
+    nativeDenied: deniedForRun(policy, context),
+    nativeAllowed: allowedForRun(policy, context) ?? null,
+    nativeReadShell: readShellForRun(policy, context) ?? null,
+    notice: noticeForRun(policy, context),
+  };
 }
 
 export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
@@ -231,13 +254,13 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
         prepared.prompt = `${interruptedNotice(TAG)}\n\n${prepared.prompt}`;
       }
       const policy = await this.checkPermissions(cwd, context);
-      const nativeDenied = deniedForRun(policy, context);
-      const nativeAllowed = allowedForRun(policy, context);
-      const notice = noticeForRun(policy, context);
+      const runPolicy = policyForRun(policy, context);
+      const { notice } = runPolicy;
       const response = new HarnessResponse(body.model ?? model.model, prepared.inputTokens, emit);
       const policyIdentity = digest({
-        denied: nativeDenied,
-        allowed: nativeAllowed ?? null,
+        denied: runPolicy.nativeDenied,
+        allowed: runPolicy.nativeAllowed,
+        readShell: runPolicy.nativeReadShell,
         plan: policy.plan,
         notice,
       });
@@ -267,7 +290,7 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
           ...(session.saved.conversationId ? { conversation: session.saved.conversationId } : {}),
           ...(agent ? { agent } : {}),
           ...(policy.plan ? { mode: 'plan' as const } : {}),
-          env: nativeEnvironment(nativeDenied, nativeAllowed),
+          env: nativeEnvironment(runPolicy),
           signal,
           onEvent: (event) =>
             this.eventText(

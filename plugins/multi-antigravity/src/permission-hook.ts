@@ -14,6 +14,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       JSON.parse(input),
       process.env.MULTI_ANTIGRAVITY_DENY,
       process.env.MULTI_ANTIGRAVITY_ALLOW,
+      { serializedReadShell: process.env.MULTI_ANTIGRAVITY_READ_SHELL },
     );
     // agy treats even an empty JSON decision as a denial. No stdout is neutral.
     if (decision) {

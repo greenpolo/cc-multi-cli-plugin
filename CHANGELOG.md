@@ -23,6 +23,13 @@ Antigravity follows custom agent files. Core's gateway is sorted into folders by
     names, else the session's, as Claude Code decides. In the desktop app, workers no
     longer appear as `multi-core:OpenAI`. Your own `--agents` now pass through to
     Claude Code, since the launcher no longer supplies that flag.
+- **Explore lists folders on Antigravity.** agy's model now lists, searches and reads
+  folders only through its shell (`run_command`), so an Antigravity worker allowed
+  `Read`, `Grep` and `Glob` but not `Bash` (an Explore limited to those tools, or Plan)
+  had no way to list a folder and reported it empty. Such a run now admits plain
+  read-only shell commands those grants cover (`Get-ChildItem`, `Get-Content`,
+  `Select-String`, ...), with no redirection, chaining, variables or script blocks;
+  any other command stays denied, and the denial names what runs.
 - **Custom agents on Antigravity follow their file.** A custom Claude agent
   (`.claude/agents/*.md`) running on Antigravity lost its body, so a "reviewer" agent
   ran as a generic agy agent. The body now replaces agy's system prompt, as it
