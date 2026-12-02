@@ -1,6 +1,7 @@
 // A native run served to Claude Code step by step, as Claude's own turn is.
 
 import { randomUUID } from 'node:crypto';
+import { isToolCallId, type ToolAnswer } from '../claude-tools/offer.ts';
 import {
   FollowUpRefused,
   followUpFallback,
@@ -25,6 +26,23 @@ const graceMs = 10_000;
 const maximumRuns = 256;
 /** Indices of blocks the gateway adds to a run, above any a harness writes. */
 const syntheticBase = 1_000_000;
+/** Indices of the Claude Code tool uses a run calls for, above those. */
+const callBase = 2_000_000;
+/**
+ * How long a step stays open after the run calls a Claude Code tool: calls a model
+ * makes together arrive within milliseconds of each other and share one step, as
+ * Claude's parallel tool uses share a reply.
+ */
+const callSettleMs = 250;
+
+type ToolUse = Extract<ResponseContentBlock, { type: 'tool_use' }>;
+type PendingCall = { resolve: (answer: ToolAnswer) => void; reject: (error: unknown) => void };
+
+/** A step's tool uses Claude Code answers: display rows, and Claude Code tools the run calls. */
+function isAnswered(block: ResponseContentBlock): block is ToolUse {
+  const id = block.type === 'tool_use' ? block.id : undefined;
+  return id !== undefined && (isToolCallId(id) || isDisplayRow(block));
+}
 
 type BlockEvent = [ContentEventName, ContentEventBody];
 
@@ -60,6 +78,10 @@ const zeroUsage = () => ({ input_tokens: 0, output_tokens: 0 });
  * (rows back to back stay in one step), and the next request, which answers those
  * rows, streams the run on from there. The cut is `replySteps`'s, applied live.
  *
+ * A run may also call a Claude Code tool (`call`): a real tool use, which ends its
+ * step at once. Claude Code runs it, for as long as it takes, and the request that
+ * answers it brings the result back to the waiting run (`answer`).
+ *
  * The run has one abort signal for its whole life, so the harness below sees one
  * observer: it ends when a request streaming an open step goes away, when no
  * request asks for the next step in time, or when it is cancelled.
@@ -74,8 +96,11 @@ export class StepRun {
   private readonly owner = new Map<number, number>();
   private readonly steps: Step[] = [{ blocks: [], rows: [], closed: false, final: false }];
   private readonly attachments = new Set<Attachment>();
+  private readonly calls = new Map<string, PendingCall>();
+  private called = 0;
   private tentative: number | undefined;
   private grace: NodeJS.Timeout | undefined;
+  private settle: NodeJS.Timeout | undefined;
   private result: MessagesResponse | undefined;
   private failure: { error: unknown } | undefined;
 
@@ -114,8 +139,42 @@ export class StepRun {
 
   abort(reason: string) {
     if (!this.settled) {
-      this.controller.abort(new Error(reason));
+      const error = new Error(reason);
+      this.controller.abort(error);
+      this.dropCalls(error);
     }
+  }
+
+  /**
+   * A Claude Code tool the native run calls: `block` joins the run's reply as a real
+   * tool use and ends its step. The promise settles with what Claude Code answered,
+   * or rejects when the run ends first.
+   */
+  call(block: ToolUse): Promise<ToolAnswer> {
+    if (this.settled || this.signal.aborted) {
+      return Promise.reject(new Error('The native run has ended'));
+    }
+    const { promise, resolve, reject } = Promise.withResolvers<ToolAnswer>();
+    this.calls.set(block.id, { resolve, reject });
+    this.ingest([block], callBase + this.called++);
+    return promise;
+  }
+
+  /** Claude Code's results for tools the run called; a repeated answer changes nothing. */
+  answer(answers: ReadonlyMap<string, ToolAnswer> | undefined) {
+    for (const [id, answer] of answers ?? []) {
+      const call = this.calls.get(id);
+      this.calls.delete(id);
+      call?.resolve(answer);
+    }
+  }
+
+  private dropCalls(error: unknown) {
+    clearTimeout(this.settle);
+    for (const call of this.calls.values()) {
+      call.reject(error);
+    }
+    this.calls.clear();
   }
 
   /**
@@ -208,12 +267,19 @@ export class StepRun {
       json: '',
       events: [['content_block_start', { index, content_block: block }]],
     });
+    if (this.current.closed) {
+      // Claude Code is running that step's tools; what the run writes meanwhile is the next step's.
+      this.steps.push({ blocks: [], rows: [], closed: false, final: false });
+    }
     const current = this.current;
-    if (block.type === 'tool_use' && isDisplayRow(block)) {
+    if (isAnswered(block)) {
       // Blank text between rows is not shown.
       this.tentative = undefined;
       current.rows.push(block.id);
       this.assign(index, this.steps.length - 1);
+      if (isToolCallId(block.id)) {
+        this.settleCalls(this.steps.length - 1);
+      }
     } else if (!current.rows.length) {
       this.assign(index, this.steps.length - 1);
     } else if (block.type === 'text' && !block.text.trim()) {
@@ -267,12 +333,21 @@ export class StepRun {
     this.forward(index, event);
   }
 
+  /** Ends step `index` once no further call joins it: Claude Code can only run a finished reply. */
+  private settleCalls(index: number) {
+    clearTimeout(this.settle);
+    this.settle = setTimeout(() => this.close(index), callSettleMs);
+    this.settle.unref();
+  }
+
   /** Ends the current step after its rows; `index` opens the next. */
   private cut(index: number) {
     this.close(this.steps.length - 1);
     this.steps.push({ blocks: [], rows: [], closed: false, final: false });
     this.assign(index, this.steps.length - 1);
-    if (!this.settled && ![...this.attachments].some((a) => a.step === this.steps.length - 1)) {
+    // While Claude Code runs a tool the run called, it asks for nothing; that is no stall.
+    const waiting = this.settled || this.calls.size > 0;
+    if (!waiting && ![...this.attachments].some((a) => a.step === this.steps.length - 1)) {
       clearTimeout(this.grace);
       this.grace = setTimeout(() => this.abort('No request continued the native run'), graceMs);
       this.grace.unref();
@@ -362,6 +437,7 @@ export class StepRun {
 
   private finish(result: MessagesResponse) {
     clearTimeout(this.grace);
+    this.dropCalls(new Error('The native run ended before its tool call was answered'));
     if (!this.blocks.size) {
       // A harness that answered without streaming its content (a cached reply).
       this.ingest(result.content);
@@ -397,6 +473,7 @@ export class StepRun {
 
   private fail(error: unknown) {
     clearTimeout(this.grace);
+    this.dropCalls(error);
     this.failure = { error };
     for (const attachment of [...this.attachments]) {
       if (!this.steps[attachment.step]?.closed) {

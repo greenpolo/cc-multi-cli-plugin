@@ -2,7 +2,9 @@
 // Needs an agy login and the Multi mod (loaded here from this checkout with --plugin-dir,
 // which starts the gateway in the session). Connecting Antigravity points agy's global
 // permission hook at this checkout, as any run of it does. One small Antigravity turn; `--worker` adds a
-// Claude turn that hands one small task to an Antigravity worker.
+// Claude turn that hands one small task to an Antigravity worker; `--subagent` adds an
+// Antigravity turn that spawns a Claude subagent with Claude Code's own Agent tool, which
+// points agy's global MCP config at this checkout's tool relay.
 //
 // Checks, from Claude Code's own stream as it arrives: every reply but the last ends with
 // `tool_use` after its display rows, the last ends with `end_turn`, the text agy writes
@@ -32,12 +34,13 @@ import { isolatedEnvironment } from './environment.ts';
 const args = process.argv.slice(2);
 if (args.includes('--help')) {
   console.log(
-    'Usage: node test/live/native-streaming.ts [--model MODEL] [--worker]\nOne bounded Antigravity turn on the worker default model (its low variant when agy advertises one); --worker adds one Claude turn with an Antigravity worker. Keeps temporary evidence; no global settings changes.',
+    'Usage: node test/live/native-streaming.ts [--model MODEL] [--worker] [--subagent]\nOne bounded Antigravity turn on the worker default model (its low variant when agy advertises one); --worker adds one Claude turn with an Antigravity worker; --subagent adds one Antigravity turn that spawns a Claude (haiku) subagent. Keeps temporary evidence; no global settings changes.',
   );
   process.exit(0);
 }
 const modelOption = args.includes('--model') ? args[args.indexOf('--model') + 1] : undefined;
 const withWorker = args.includes('--worker');
+const withSubagent = args.includes('--subagent');
 
 const models = await discoverAntigravityModels();
 const defaultId = antigravityDefaultWorkerModel(models.map(({ id }) => id));
@@ -258,6 +261,44 @@ if (withWorker) {
     'the worker answer did not reach its parent',
   );
   console.log('PASS: the worker handed its last message to its parent.');
+}
+
+if (withSubagent) {
+  const marker = `CLAUDE_SUBAGENT_${Date.now()}`;
+  const subagentLines = await claude(
+    'subagent',
+    `Use the Agent tool once, in the foreground (not in the background), with the general-purpose agent type and model haiku, to read notes.txt and answer with exactly "${marker} <its first line>". Do not read the file yourself. Then reply with the agent's answer and nothing else.`,
+    model,
+    'Agent,Read,Glob,Grep,Bash',
+  );
+  const mainReplies = replies(subagentLines);
+  const calling = mainReplies.find((reply) => reply.rows.includes('Agent'));
+  assert(calling, `agy did not call Claude Code's Agent tool; see ${cwd}`);
+  assert.equal(calling.stopReason, 'tool_use', 'the step with the Agent call did not end on it');
+  assert(
+    !mainReplies.some((reply) => reply.rows.some((row) => row.includes('claude_code'))),
+    'the Agent call also drew a native display row',
+  );
+  // The subagent's own replies name the tool use that started it; a Claude model wrote them.
+  const subagentModels = subagentLines.flatMap(({ value }) =>
+    value.type === 'assistant' && typeof value.parent_tool_use_id === 'string'
+      ? [String(record(value.message).model)]
+      : [],
+  );
+  assert(
+    subagentModels.some((name) => /claude|haiku/i.test(name)),
+    `no Claude model answered as the subagent: ${[...new Set(subagentModels)].join(', ') || 'no subagent replies'}`,
+  );
+  assert.equal(mainReplies.at(-1)?.stopReason, 'end_turn', 'the last step does not end the turn');
+  const results = subagentLines.filter((line) => line.value.type === 'result');
+  assert.match(
+    String(results.at(-1)?.value.result ?? ''),
+    new RegExp(`${marker} alpha`),
+    "the Claude subagent's answer did not reach agy",
+  );
+  console.log(
+    `PASS: agy spawned a Claude subagent (${[...new Set(subagentModels)].join(', ')}) with Claude Code's Agent tool and received its answer.`,
+  );
 }
 console.log(
   `Claude ${spawnSync(invoke(['--version']).command, invoke(['--version']).args, { encoding: 'utf8' }).stdout.trim()}, Node ${process.version}`,

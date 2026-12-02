@@ -6,6 +6,8 @@ type PromptOptions = {
   provider: string;
   preamble: string;
   stripCatalogues?: boolean;
+  /** Keeps the agent types: the CLI is offered Claude Code's Agent tool. */
+  keepAgentTypes?: boolean;
   dropEmptyTurns?: boolean;
 };
 
@@ -25,23 +27,33 @@ type PromptOptions = {
  * meant to follow.
  */
 const SYSTEM_REMINDER = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
+const AGENT_TYPES = /Available agent types for the Agent tool/i;
 const CATALOGUES: readonly RegExp[] = [
   /The following deferred tools are now available/i,
   /The following skills are available for use with the Skill tool/i,
-  /Available agent types for the Agent tool/i,
+  AGENT_TYPES,
   /#+ MCP Server Instructions/,
 ];
 
-/** The forwarded prompt: catalogues out, instructions in. */
-export function withoutClaudeCatalogues(text: string): string {
+/**
+ * The forwarded prompt: catalogues out, instructions in. A CLI offered Claude Code's
+ * Agent tool keeps the agent types, which that tool's description refers to.
+ */
+export function withoutClaudeCatalogues(text: string, keepAgentTypes = false): string {
   return text.replace(SYSTEM_REMINDER, (block) =>
-    CATALOGUES.some((catalogue) => catalogue.test(block)) ? '' : block,
+    CATALOGUES.some(
+      (catalogue) => !(keepAgentTypes && catalogue === AGENT_TYPES) && catalogue.test(block),
+    )
+      ? ''
+      : block,
   );
 }
 
 function blockText(block: ContentBlock, role: string, options: PromptOptions): string {
   if (block.type === 'text' && typeof block.text === 'string') {
-    return options.stripCatalogues ? withoutClaudeCatalogues(block.text) : block.text;
+    return options.stripCatalogues
+      ? withoutClaudeCatalogues(block.text, options.keepAgentTypes)
+      : block.text;
   }
   if (block.type === 'tool_use') {
     return toolUseText(block, role, options);

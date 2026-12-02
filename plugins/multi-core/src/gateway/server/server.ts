@@ -3,6 +3,15 @@ import type { Server } from 'node:http';
 import http from 'node:http';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import {
+  newToolCallId,
+  offeredTools,
+  TOOLS_PATH,
+  TOOLS_RUN,
+  TOOLS_URL,
+  ToolSessions,
+} from '../claude-tools/offer.ts';
+import { serveToolRelay } from '../claude-tools/route.ts';
 import type { PreparedRequest } from '../direct/request.ts';
 import { UpstreamFailure } from '../direct/request.ts';
 import { forAnthropic } from '../direct/responses.ts';
@@ -43,6 +52,7 @@ import {
   WorkerModels,
 } from '../providers/worker-models.ts';
 import type { GatewayFetch } from '../util/fetch.ts';
+import { isRecord } from '../util/record.ts';
 import {
   anthropicHeaders,
   DEFAULT_ANTHROPIC_URL,
@@ -144,7 +154,7 @@ export interface GatewayOptions {
 /** What the gateway uses of a connected provider. */
 type GatewayProvider = Pick<
   ConnectedProvider,
-  'harness' | 'displayTools' | 'prepare' | 'usage' | 'billed'
+  'harness' | 'displayTools' | 'claudeTools' | 'prepare' | 'usage' | 'billed'
 > & { harness?: NativeHarness };
 
 export function createNativeGateway({
@@ -188,6 +198,7 @@ export function createNativeGateway({
   const modKeys = new ModSessionKeys();
   const workerModels = new WorkerModels();
   const steps = new StepRuns();
+  const toolSessions = new ToolSessions();
   const fallbackSession = randomUUID();
   const harnessFor = (provider: string | undefined) =>
     provider !== undefined && isHarnessProvider(provider)
@@ -260,6 +271,7 @@ export function createNativeGateway({
       return serveStep(exchange, held, 0, deliverHandback);
     }
     const run = steps.start(scope, provider, request);
+    const offer = offerTools(exchange, provider, run);
     // Each finished native action becomes a display row in the run's reply, so it
     // anchors in this session's (or this worker's) own transcript.
     const lifecycle = modBridge.begin(scope, body.model ?? provider);
@@ -281,33 +293,84 @@ export function createNativeGateway({
         exchange.permissionContext?.compaction,
       );
     run.track(
-      bridge.handle(body, scope, run.signal, run.emit, exchange.permissionContext, observe).then(
-        (result) => {
-          finishCompaction();
-          onEvent(
-            completionEvent(
-              exchange,
-              result,
-              provider,
-              providerManifest(provider)?.endpoint ?? provider,
-            ),
-          );
-          modBridge.complete(scope, 'completed', lifecycle);
-          return result;
-        },
-        (error: unknown) => {
-          modBridge.complete(
-            scope,
-            run.signal.aborted ? 'cancelled' : 'failed',
-            lifecycle,
-            reason(error),
-          );
-          finishCompaction();
-          throw error;
-        },
-      ),
+      bridge
+        .handle(
+          body,
+          scope,
+          run.signal,
+          run.emit,
+          exchange.permissionContext,
+          observe,
+          offer?.tools,
+        )
+        .finally(() => offer?.close())
+        .then(
+          (result) => {
+            finishCompaction();
+            onEvent(
+              completionEvent(
+                exchange,
+                result,
+                provider,
+                providerManifest(provider)?.endpoint ?? provider,
+              ),
+            );
+            modBridge.complete(scope, 'completed', lifecycle);
+            return result;
+          },
+          (error: unknown) => {
+            modBridge.complete(
+              scope,
+              run.signal.aborted ? 'cancelled' : 'failed',
+              lifecycle,
+              reason(error),
+            );
+            finishCompaction();
+            throw error;
+          },
+        ),
     );
     await serveStep(exchange, run, 0, deliverHandback);
+  }
+  /**
+   * Opens the tool bridge for one native run: the Claude Code tools its CLI may call,
+   * among those Claude Code sent with the request. A call becomes a real tool use in
+   * the run's reply, which Claude Code runs; the gateway runs nothing itself. A worker
+   * or a compaction turn is sent none of those tools, so it is offered none.
+   */
+  function offerTools(exchange: ProviderRequest, provider: string, run: StepRun) {
+    const address = server.address();
+    const reachable = providers[provider]?.claudeTools && address && typeof address === 'object';
+    const tools =
+      reachable && !exchange.permissionContext?.compaction ? offeredTools(exchange.body.tools) : [];
+    if (!reachable || !tools.length) {
+      return undefined;
+    }
+    const remember = workerModels.remember(exchange.identity.session);
+    const { token, close } = toolSessions.open({
+      tools,
+      call: (name, input) => {
+        const block = {
+          type: 'tool_use' as const,
+          id: newToolCallId(),
+          name,
+          input: isRecord(input) ? { ...input } : {},
+        };
+        // An Agent call naming a provider's model routes as one from any other model does.
+        stripWorkerModel(block, remember);
+        return run.call(block);
+      },
+    });
+    return {
+      close,
+      tools: {
+        names: tools.map((tool) => tool.name),
+        environment: {
+          [TOOLS_URL]: `http://127.0.0.1:${address.port}${TOOLS_PATH}`,
+          [TOOLS_RUN]: token,
+        },
+      },
+    };
   }
   /**
    * One step of a native run on one request: streamed as the run writes it, and
@@ -351,6 +414,8 @@ export function createNativeGateway({
     const provider = routeOf(external);
     const live = steps.continuation(harnessScope(exchange), provider, ids);
     if (live) {
+      // What Claude Code answered the tools the run called goes back to the waiting run.
+      live.run.answer(exchange.toolAnswers);
       return serveStep(exchange, live.run, live.step, deliverHandback);
     }
     const recorded = await harnessFor(provider)
@@ -744,7 +809,7 @@ export function createNativeGateway({
       res.destroy();
     }
   }
-  return http.createServer(async (req, res) => {
+  const server = http.createServer(async (req, res) => {
     const abort = new AbortController();
     res.on('close', () => {
       if (!res.writableEnded) {
@@ -768,6 +833,9 @@ export function createNativeGateway({
       ) {
         return await handleRawAnthropic(req, res, url, abort);
       }
+      if (url.pathname === TOOLS_PATH) {
+        return await serveToolRelay(req, res, toolSessions);
+      }
       if (!authorizeRequest(req, res, token)) {
         return;
       }
@@ -776,7 +844,7 @@ export function createNativeGateway({
       if (url.pathname.startsWith('/multi/mod/')) {
         return handleMod(req, res, url, parsed);
       }
-      const { body, raw, followUp, deliverHandback, handbackKind } = displayRowsRemoved(
+      const { body, raw, followUp, answers, deliverHandback, handbackKind } = displayRowsRemoved(
         url,
         request,
       );
@@ -803,6 +871,7 @@ export function createNativeGateway({
         signal,
         abort,
         agentId,
+        toolAnswers: answers,
         emit,
         startStream: () => replies.startStream(body.stream),
         keepAlive: () => replies.keepAlive(body.stream),
@@ -815,4 +884,5 @@ export function createNativeGateway({
       replies.stop();
     }
   });
+  return server;
 }
