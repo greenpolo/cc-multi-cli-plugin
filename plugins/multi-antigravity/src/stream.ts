@@ -136,6 +136,14 @@ export class AntigravityProcess {
           resolve();
         }
       });
+      // A command agy started can hold its output pipes open after agy is gone; once Multi
+      // has stopped or closed agy, nothing more is read from them.
+      this.child.once('exit', () => {
+        if (this.failure || this.closing) {
+          this.child.stdout?.destroy();
+          this.child.stderr?.destroy();
+        }
+      });
       this.child.once('close', (exitCode, signal) => {
         this.ended = true;
         // A last line agy wrote without a newline still counts, a terminal result above all.
@@ -292,8 +300,15 @@ export class AntigravityProcess {
 
   private kill(signal: NodeJS.Signals) {
     const { pid } = this.child;
-    if (pid && !this.ended) {
-      terminateProcessTree(pid, { platform: this.platform, signal });
+    if (!pid || this.ended) {
+      return;
+    }
+    terminateProcessTree(pid, { platform: this.platform, signal });
+    // taskkill lists every process before it acts, which took about 13 seconds on a busy
+    // lab PC, while agy kept calling the model. agy itself is ended at once; taskkill,
+    // started first, still takes the commands it ran.
+    if (this.platform === 'win32' && signal === 'SIGKILL') {
+      this.child.kill('SIGKILL');
     }
   }
 
