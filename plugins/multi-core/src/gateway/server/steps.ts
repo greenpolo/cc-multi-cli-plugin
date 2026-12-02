@@ -34,6 +34,8 @@ const callBase = 2_000_000;
  * Claude's parallel tool uses share a reply.
  */
 const callSettleMs = 250;
+/** Indices of the blocks that continue one a call ended, above those. */
+const continuedBase = 3_000_000;
 
 type ToolUse = Extract<ResponseContentBlock, { type: 'tool_use' }>;
 type PendingCall = { resolve: (answer: ToolAnswer) => void; reject: (error: unknown) => void };
@@ -46,8 +48,14 @@ function isAnswered(block: ResponseContentBlock): block is ToolUse {
 
 type BlockEvent = [ContentEventName, ContentEventBody];
 
-/** A content block of the run as its events built it. */
-type BlockState = { block: ResponseContentBlock; json: string; events: BlockEvent[] };
+/** A content block of the run as its events built it; `source` is the harness's index for it. */
+type BlockState = {
+  block: ResponseContentBlock;
+  json: string;
+  events: BlockEvent[];
+  open: boolean;
+  source: number;
+};
 
 type Step = { blocks: number[]; rows: string[]; closed: boolean; final: boolean };
 
@@ -80,7 +88,9 @@ const zeroUsage = () => ({ input_tokens: 0, output_tokens: 0 });
  *
  * A run may also call a Claude Code tool (`call`): a real tool use, which ends its
  * step at once. Claude Code runs it, for as long as it takes, and the request that
- * answers it brings the result back to the waiting run (`answer`).
+ * answers it brings the result back to the waiting run (`answer`). A harness knows
+ * nothing of the call: text it was still writing ends with the step, and what it
+ * writes to that block afterwards continues in a new one, in the step that follows.
  *
  * The run has one abort signal for its whole life, so the harness below sees one
  * observer: it ends when a request streaming an open step goes away, when no
@@ -98,6 +108,9 @@ export class StepRun {
   private readonly attachments = new Set<Attachment>();
   private readonly calls = new Map<string, PendingCall>();
   private called = 0;
+  /** Harness blocks a call ended: where each continues, once it does. */
+  private readonly moved = new Map<number, number | undefined>();
+  private continued = 0;
   private tentative: number | undefined;
   private grace: NodeJS.Timeout | undefined;
   private settle: NodeJS.Timeout | undefined;
@@ -123,11 +136,36 @@ export class StepRun {
     if (name === 'content_block_start' && 'content_block' in value) {
       this.started(value.index, value.content_block);
     } else if (name === 'content_block_delta' && 'delta' in value) {
-      this.delta(value.index, value.delta);
+      const index = this.written(value.index, true);
+      if (index !== undefined) {
+        this.delta(index, value.delta);
+      }
     } else if (name === 'content_block_stop' && 'index' in value) {
-      this.stopped(value.index);
+      const index = this.written(value.index, false);
+      if (index !== undefined) {
+        this.stopped(index);
+      }
     }
   };
+
+  /**
+   * The block the harness's block `index` is written to now. A block a call ended
+   * continues in a new text block when the harness writes to it again (`opens`);
+   * until then it has none.
+   */
+  private written(index: number, opens: boolean): number | undefined {
+    if (!this.moved.has(index)) {
+      return index;
+    }
+    const to = this.moved.get(index);
+    if (to !== undefined || !opens) {
+      return to;
+    }
+    const next = continuedBase + this.continued++;
+    this.moved.set(index, next);
+    this.started(next, { type: 'text', text: '' }, index);
+    return next;
+  }
 
   /** Follows the run's outcome; its result closes the last step. */
   track(run: Promise<MessagesResponse>) {
@@ -156,8 +194,21 @@ export class StepRun {
     }
     const { promise, resolve, reject } = Promise.withResolvers<ToolAnswer>();
     this.calls.set(block.id, { resolve, reject });
+    // Claude Code asks for nothing while it runs the tool; that is no stall.
+    clearTimeout(this.grace);
+    this.endOpenBlocks();
     this.ingest([block], callBase + this.called++);
     return promise;
+  }
+
+  /** Ends the blocks the harness still writes: a reply's tool use follows finished text. */
+  private endOpenBlocks() {
+    for (const [index, state] of this.blocks) {
+      if (state.open) {
+        this.stopped(index);
+        this.moved.set(state.source, undefined);
+      }
+    }
   }
 
   /** Claude Code's results for tools the run called; a repeated answer changes nothing. */
@@ -199,7 +250,8 @@ export class StepRun {
   /** Serves step `index` on one request; an identical retry is served the same step. */
   attach(index: number, sink: StepSink): Promise<void> {
     const { promise, resolve, reject } = Promise.withResolvers<void>();
-    if (index >= this.steps.length && this.settled) {
+    if (this.settled && !this.steps[index]?.closed) {
+      // A run that ended writes no more: a step it never finished, or never began.
       reject(this.failure?.error ?? new Error('The native run has no such step'));
       return promise;
     }
@@ -261,11 +313,13 @@ export class StepRun {
     return step;
   }
 
-  private started(index: number, block: ResponseContentBlock) {
+  private started(index: number, block: ResponseContentBlock, source = index) {
     this.blocks.set(index, {
       block: block.type === 'tool_use' ? { ...block, input: {} } : structuredClone(block),
       json: '',
       events: [['content_block_start', { index, content_block: block }]],
+      open: true,
+      source,
     });
     if (this.current.closed) {
       // Claude Code is running that step's tools; what the run writes meanwhile is the next step's.
@@ -326,6 +380,7 @@ export class StepRun {
     }
     const event: BlockEvent = ['content_block_stop', { index }];
     state.events.push(event);
+    state.open = false;
     if (index === this.tentative) {
       this.tentative = undefined;
       return;

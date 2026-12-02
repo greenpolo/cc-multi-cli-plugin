@@ -34,13 +34,14 @@ import { isolatedEnvironment } from './environment.ts';
 const args = process.argv.slice(2);
 if (args.includes('--help')) {
   console.log(
-    'Usage: node test/live/native-streaming.ts [--model MODEL] [--worker] [--subagent]\nOne bounded Antigravity turn on the worker default model (its low variant when agy advertises one); --worker adds one Claude turn with an Antigravity worker; --subagent adds one Antigravity turn that spawns a Claude (haiku) subagent. Keeps temporary evidence; no global settings changes.',
+    'Usage: node test/live/native-streaming.ts [--model MODEL] [--worker] [--subagent [--long]]\nOne bounded Antigravity turn on the worker default model (its low variant when agy advertises one); --worker adds one Claude turn with an Antigravity worker; --subagent adds one Antigravity turn that spawns a Claude (haiku) subagent, which with --long first waits 200 seconds (past the default tool timeout of agy). Keeps temporary evidence; no global settings changes.',
   );
   process.exit(0);
 }
 const modelOption = args.includes('--model') ? args[args.indexOf('--model') + 1] : undefined;
 const withWorker = args.includes('--worker');
 const withSubagent = args.includes('--subagent');
+const longSubagent = args.includes('--long');
 
 const models = await discoverAntigravityModels();
 const defaultId = antigravityDefaultWorkerModel(models.map(({ id }) => id));
@@ -76,7 +77,13 @@ console.log(`Model: ${model}\nArtifacts: ${cwd}`);
 type Line = { at: number; value: Record<string, unknown> };
 
 /** Runs Claude Code on this checkout's mod and keeps each stdout line with its arrival time. */
-async function claude(name: string, prompt: string, mainModel: string, tools: string) {
+async function claude(
+  name: string,
+  prompt: string,
+  mainModel: string,
+  tools: string,
+  limitMs = 300000,
+) {
   const lines: Line[] = [];
   let pending = '';
   let diagnostics = '';
@@ -141,7 +148,7 @@ async function claude(name: string, prompt: string, mainModel: string, tools: st
     if (child.pid) {
       terminateProcessTree(child.pid, { platform: process.platform });
     }
-  }, 300000);
+  }, limitMs);
   const code = await new Promise<number | null>((resolve, reject) => {
     child.once('error', reject);
     child.once('close', resolve);
@@ -265,16 +272,23 @@ if (withWorker) {
 
 if (withSubagent) {
   const marker = `CLAUDE_SUBAGENT_${Date.now()}`;
+  // A wait past agy's default 180 s tool timeout: the call must stay open as long as the subagent runs.
+  const wait = longSubagent
+    ? 'first run the Bash command `sleep 200` with a timeout of 300000 ms, then '
+    : '';
   const subagentLines = await claude(
     'subagent',
-    `Use the Agent tool once, in the foreground (not in the background), with the general-purpose agent type and model haiku, to read notes.txt and answer with exactly "${marker} <its first line>". Do not read the file yourself. Then reply with the agent's answer and nothing else.`,
+    `First write one short sentence saying what you are about to do. Then use the Agent tool once, in the foreground (not in the background), with the general-purpose agent type and model haiku, to ${wait}read notes.txt and answer with exactly "${marker} <its first line>". Do not read the file yourself. Then reply with the agent's answer and nothing else.`,
     model,
     'Agent,Read,Glob,Grep,Bash',
+    longSubagent ? 600000 : undefined,
   );
   const mainReplies = replies(subagentLines);
   const calling = mainReplies.find((reply) => reply.rows.includes('Agent'));
   assert(calling, `agy did not call Claude Code's Agent tool; see ${cwd}`);
   assert.equal(calling.stopReason, 'tool_use', 'the step with the Agent call did not end on it');
+  // Text agy wrote before the call is a finished block of that step, and its answer after the call is the next step's.
+  console.log(`Agent step text: ${JSON.stringify(calling.text.slice(0, 80))}`);
   assert(
     !mainReplies.some((reply) => reply.rows.some((row) => row.includes('claude_code'))),
     'the Agent call also drew a native display row',

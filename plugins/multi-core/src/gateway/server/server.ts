@@ -199,6 +199,10 @@ export function createNativeGateway({
   const workerModels = new WorkerModels();
   const steps = new StepRuns();
   const toolSessions = new ToolSessions();
+  // A gateway started inside a native run (a session a CLI's own command opened) must
+  // not hand its CLIs the outer run's offer.
+  delete process.env[TOOLS_URL];
+  delete process.env[TOOLS_RUN];
   const fallbackSession = randomUUID();
   const harnessFor = (provider: string | undefined) =>
     provider !== undefined && isHarnessProvider(provider)
