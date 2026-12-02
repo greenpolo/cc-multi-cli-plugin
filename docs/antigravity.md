@@ -77,7 +77,13 @@ against Claude's MCP deny rules (`mcp__minecraft`, `mcp__minecraft__*`,
 `mcp__minecraft__search`). Plan is an allowlist of read, search and web lookup tools,
 so MCP, agents and anything `agy` adds later stay out of it; an explicit tool list (an
 agent type's `tools`) admits only the mapped tools and `mcp__` entries it names. Write
-tools can never target `agy`'s own config tree (`~/.gemini`), where the hook lives. Each finished tool step is a row under agy's own tool name (`view_file`,
+tools can never target `agy`'s own config tree (`~/.gemini`), where the hook lives.
+`agy` 1.5.20's model lists, searches and reads folders only with `run_command`, so
+where Claude grants `Read`, `Grep` or `Glob` but not `Bash` (Plan, or an agent such as
+Explore limited to those tools), the hook still runs a shell command made only of
+read-only stages that those grants cover: `Get-ChildItem`/`ls`/`dir`, `Get-Content`/`cat`,
+`Select-String`/`findstr`/`grep`, optionally piped to `Select-Object`, `Sort-Object` or
+`Format-*`. Redirection, `;`, `&`, variables, parentheses and script blocks are refused. Each finished tool step is a row under agy's own tool name (`view_file`,
 `run_command`, ...) with its native parameters and `tool_info.output`, in the
 `/model` Antigravity session or inside the Antigravity worker's transcript; the
 names come from agy's `init` toolset. Rows are never replayed as executable Claude
