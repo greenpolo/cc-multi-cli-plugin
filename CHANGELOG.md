@@ -31,11 +31,11 @@ Agent types are Claude Code's own: any of them runs on any provider's model, and
   any other command stays denied, and the denial names what runs.
 - **Custom agents on Antigravity follow their file.** A custom Claude agent
   (`.claude/agents/*.md`) running on Antigravity lost its body, so a "reviewer" agent
-  ran as a generic agy agent. The body now replaces agy's system prompt, as it
-  replaces Claude's: Multi writes it as an agy custom agent under
-  `~/.gemini/config/agents/multi-<hash>/` and runs agy with `--agent`. Claude's
-  built-in types keep agy's own prompt. Live check:
-  `npm run test:live:antigravity-agent`.
+  ran as a generic agy agent. The body now opens the first message of the agy
+  conversation, on top of agy's own prompt. It does not replace agy's prompt through a
+  custom agy agent (`--agent`), because agy 1.5.17 and later charge four times the
+  Gemini quota for those runs (antigravity-cli#1890). Claude's built-in types are
+  unchanged. Live check: `npm run test:live:antigravity-agent`.
 
 - **Gateway folders.** The 50 files in `plugins/multi-core/src/gateway/` now sit in
   `server/`, `mod/`, `providers/`, `direct/`, `harness/` and `util/`;

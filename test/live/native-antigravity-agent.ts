@@ -1,13 +1,12 @@
-// Opt-in live check that a custom Claude agent's body replaces agy's system prompt, as it
-// replaces Claude's. A project agent file is read and resolved for a worker the way the
-// gateway does it, then three bounded agy turns run: the agent, its continuation, and a
-// plain worker that must keep agy's own prompt.
+// Opt-in live check that agy follows a custom Claude agent's body without `--agent`, which
+// agy 1.5.17 and later bill at four times the quota. A project agent file is read and
+// resolved for a worker the way the gateway does it, then three bounded agy turns run: the
+// agent, its continuation, and a plain worker that must not see the body.
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { antigravityAgentsDirectory } from '../../plugins/multi-antigravity/src/agents.ts';
 import {
   type AntigravityRunOptions,
   type AntigravityStreamEvent,
@@ -97,10 +96,10 @@ assert(agentContext.instructions?.includes(codeword), 'Agent body did not reach 
 const plainContext: PermissionContext = { permissionMode: 'bypassPermissions', cwd };
 
 const inits: { agent?: unknown; conversation: string; tools?: string[] }[] = [];
-const agentFlags: (string | undefined)[] = [];
+const prompts: string[] = [];
 const turns: Record<string, unknown>[] = [];
 const run = (options: AntigravityRunOptions) => {
-  agentFlags.push(options.agent);
+  prompts.push(options.prompt);
   const onEvent = options.onEvent;
   return runAntigravity({
     ...options,
@@ -149,9 +148,7 @@ try {
   const first = await turn(agentScope, ask, agentContext);
   assert(text(first).includes(codeword), 'The custom agent did not follow its body');
   assert(text(first).includes(signature), 'The custom agent did not sign its reply');
-  const agent = agentFlags[0];
-  assert(agent?.startsWith('multi-'), 'No Multi agent was passed to agy');
-  assert.equal(inits[0]?.agent, agent, 'agy did not run the Multi agent');
+  assert(prompts[0]?.includes(codeword), 'The first turn did not carry the agent body');
 
   const second = await turn(
     agentScope,
@@ -170,7 +167,7 @@ try {
     inits[0]?.conversation,
     'Continuation lost the conversation',
   );
-  assert.equal(inits[1]?.agent, agent, 'Continuation dropped the agent');
+  assert(!prompts[1]?.includes(codeword), 'The continuation resent the agent body');
   assert(text(second).includes(signature), 'The continued agent stopped following its body');
   // agy gives an agent without a tool list read-only tools; its `init` toolset does not show it.
   assert.equal(
@@ -180,21 +177,18 @@ try {
   );
 
   const plain = await turn(`live/plain/${randomUUID()}`, ask, plainContext);
-  assert.equal(agentFlags[2], undefined, 'A plain worker must keep agy’s own prompt');
   assert(!text(plain).includes(codeword), 'A plain worker saw the custom agent’s body');
   assert(!text(plain).includes(signature), 'A plain worker followed the custom agent’s body');
-  console.log(
-    `PASS: custom agent body replaced agy's prompt (agent ${agent}, init agents ${inits.map((init) => String(init.agent)).join(', ')}).`,
+  assert(
+    inits.every((init) => !init.agent),
+    `agy ran a custom agent: ${inits.map((init) => String(init.agent)).join(', ')}`,
   );
+  console.log('PASS: agy followed the custom agent body without --agent.');
 } finally {
   await harness.close();
-  const agent = agentFlags.find(Boolean);
-  if (agent) {
-    await rm(path.join(antigravityAgentsDirectory(), agent), { recursive: true, force: true });
-  }
   await writeFile(
     path.join(root, 'report.json'),
-    JSON.stringify({ model: model.id, codeword, signature, inits, agentFlags, turns }, null, 2),
+    JSON.stringify({ model: model.id, codeword, signature, inits, turns }, null, 2),
     { mode: 0o600 },
   );
   console.log(`Evidence: ${path.join(root, 'report.json')}`);
