@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { followUpFallback, isDisplayTool } from '../mod/display-rows.ts';
+import { followUpFallback, isDisplayRow, replySteps } from '../mod/display-rows.ts';
 import type {
   ContentBlock,
   MessagesRequest,
@@ -89,19 +89,39 @@ export function continuation(body: MessagesRequest, tag: string): RequestMessage
 
 /**
  * A reply as the outer history holds it once the gateway has taken its display
- * rows out (`withoutDisplayTools`): its text, then the follow-up message's text,
- * which that removal joins into the same assistant turn.
+ * rows out (`withoutDisplayTools`): every step's blocks without the rows, which
+ * that removal joins into one assistant turn.
  */
 function historyContent(response: MessagesResponse): ContentBlock[] {
-  const content: ContentBlock[] = response.content.filter(
-    (block) => !(block.type === 'tool_use' && isDisplayTool(block.name)),
+  const content: ContentBlock[] = replySteps(response.content).flatMap((step) =>
+    step.blocks.filter((block) => !isDisplayRow(block)),
   );
-  if (response.multi_followup !== undefined) {
-    content.push({ type: 'text', text: response.multi_followup || followUpFallback });
-  } else if (!content.length) {
-    content.push({ type: 'text', text: followUpFallback });
+  return content.length ? content : [{ type: 'text', text: followUpFallback }];
+}
+
+/**
+ * Adjacent text blocks as one: where a step ends inside a run's text is the
+ * gateway's own cut, never a change to the history.
+ */
+function joinedText(content: RequestMessage['content']): ContentBlock[] {
+  if (typeof content === 'string') {
+    return [{ type: 'text', text: content }];
   }
-  return content;
+  const joined: ContentBlock[] = [];
+  for (const block of content) {
+    const previous = joined.at(-1);
+    if (
+      block.type === 'text' &&
+      previous?.type === 'text' &&
+      typeof previous.text === 'string' &&
+      typeof block.text === 'string'
+    ) {
+      joined[joined.length - 1] = { ...previous, text: previous.text + block.text };
+    } else {
+      joined.push(block);
+    }
+  }
+  return joined;
 }
 
 /** True when the outer history no longer contains the previous turn's response. */
@@ -114,9 +134,13 @@ export function historyRewound(
   if (!response) {
     return false;
   }
-  const expected = historyHash([{ role: 'assistant', content: historyContent(response) }]);
+  const expected = historyHash([
+    { role: 'assistant', content: joinedText(historyContent(response)) },
+  ]);
   return !messages.some(
-    (message) => message.role === 'assistant' && historyHash([message]) === expected,
+    (message) =>
+      message.role === 'assistant' &&
+      historyHash([{ ...message, content: joinedText(message.content) }]) === expected,
   );
 }
 

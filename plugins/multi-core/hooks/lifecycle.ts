@@ -206,6 +206,15 @@ export const register = (on: Parameters<Register>[0], _options: Parameters<Regis
   on('turn.complete', async ($, event, next) => {
     const key = event.agentId ?? 'main';
     const model = (await read($, agentModels))[key];
+    if (isHarnessModel(model)) {
+      // A native run is served step by step; a turn that ended between steps (Esc,
+      // a turn limit) asks for no next step, so its run stops here. A finished run
+      // is unaffected.
+      await postJson(wire($), '/multi/mod/run/cancel', {
+        sessionId: await $.session.id(),
+        agentId: event.agentId,
+      });
+    }
     if (isMultiModel(model)) {
       await postJson(wire($), '/multi/mod/usage/complete', {
         sessionId: await $.session.id(),

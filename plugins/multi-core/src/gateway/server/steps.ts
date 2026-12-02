@@ -1,0 +1,481 @@
+// A native run served to Claude Code step by step, as Claude's own turn is.
+
+import { randomUUID } from 'node:crypto';
+import {
+  FollowUpRefused,
+  followUpFallback,
+  isDisplayRow,
+  refusedFollowUp,
+} from '../mod/display-rows.ts';
+import { setBounded } from '../util/bounded.ts';
+import type {
+  ContentEventBody,
+  ContentEventName,
+  Emit,
+  MessagesResponse,
+  ResponseContentBlock,
+} from './messages.ts';
+
+/**
+ * How long a run waits for the engine to ask for its next step. The engine asks
+ * within milliseconds of answering a step's rows; a turn that ended between steps
+ * (Esc, a turn limit) never asks, and the mod's `turn.complete` stops the run first.
+ */
+const graceMs = 10_000;
+const maximumRuns = 256;
+/** Indices of blocks the gateway adds to a run, above any a harness writes. */
+const syntheticBase = 1_000_000;
+
+type BlockEvent = [ContentEventName, ContentEventBody];
+
+/** A content block of the run as its events built it. */
+type BlockState = { block: ResponseContentBlock; json: string; events: BlockEvent[] };
+
+type Step = { blocks: number[]; rows: string[]; closed: boolean; final: boolean };
+
+/** One request a step is served on. */
+export type StepSink = {
+  /** The request's stream; absent for a non-streamed request. */
+  emit?: Emit;
+  signal: AbortSignal;
+  model: string;
+  /** Finishes the request with the step's reply: terminal events, then the end. */
+  deliver: (reply: MessagesResponse, final: boolean) => Promise<void>;
+};
+
+type Attachment = {
+  sink: StepSink;
+  step: number;
+  id: string;
+  done: boolean;
+  resolve: () => void;
+  reject: (error: unknown) => void;
+};
+
+const zeroUsage = () => ({ input_tokens: 0, output_tokens: 0 });
+
+/**
+ * One native run cut into the replies Claude Code would see from Claude: text
+ * streams, a step ends after its display rows once visible content follows them
+ * (rows back to back stay in one step), and the next request, which answers those
+ * rows, streams the run on from there. The cut is `replySteps`'s, applied live.
+ *
+ * The run has one abort signal for its whole life, so the harness below sees one
+ * observer: it ends when a request streaming an open step goes away, when no
+ * request asks for the next step in time, or when it is cancelled.
+ */
+export class StepRun {
+  readonly scope: string;
+  readonly provider: string;
+  /** The request that started the run; an identical request is its retry. */
+  readonly request: string;
+  private readonly controller = new AbortController();
+  private readonly blocks = new Map<number, BlockState>();
+  private readonly owner = new Map<number, number>();
+  private readonly steps: Step[] = [{ blocks: [], rows: [], closed: false, final: false }];
+  private readonly attachments = new Set<Attachment>();
+  private tentative: number | undefined;
+  private grace: NodeJS.Timeout | undefined;
+  private result: MessagesResponse | undefined;
+  private failure: { error: unknown } | undefined;
+
+  constructor(scope: string, provider: string, request: string) {
+    this.scope = scope;
+    this.provider = provider;
+    this.request = request;
+  }
+
+  get signal(): AbortSignal {
+    return this.controller.signal;
+  }
+
+  get settled(): boolean {
+    return this.result !== undefined || this.failure !== undefined;
+  }
+
+  /** The run's content events, from the harness. */
+  readonly emit: Emit = (name, value) => {
+    if (name === 'content_block_start' && 'content_block' in value) {
+      this.started(value.index, value.content_block);
+    } else if (name === 'content_block_delta' && 'delta' in value) {
+      this.delta(value.index, value.delta);
+    } else if (name === 'content_block_stop' && 'index' in value) {
+      this.stopped(value.index);
+    }
+  };
+
+  /** Follows the run's outcome; its result closes the last step. */
+  track(run: Promise<MessagesResponse>) {
+    run.then(
+      (result) => this.finish(result),
+      (error: unknown) => this.fail(error),
+    );
+  }
+
+  abort(reason: string) {
+    if (!this.settled) {
+      this.controller.abort(new Error(reason));
+    }
+  }
+
+  /**
+   * Stops the run while no request streams it: between steps, where only the
+   * engine's next request would continue it. A run a request is streaming is a
+   * newer turn's, and stays.
+   */
+  abortIfIdle(reason: string) {
+    if (![...this.attachments].some((attachment) => !attachment.done)) {
+      this.abort(reason);
+    }
+  }
+
+  /** The step the rows `ids` belong to, or -1. */
+  stepOf(ids: readonly string[]): number {
+    if (!ids.length) {
+      return -1;
+    }
+    return this.steps.findIndex((step) => ids.every((id) => step.rows.includes(id)));
+  }
+
+  /** Serves step `index` on one request; an identical retry is served the same step. */
+  attach(index: number, sink: StepSink): Promise<void> {
+    const { promise, resolve, reject } = Promise.withResolvers<void>();
+    if (index >= this.steps.length && this.settled) {
+      reject(this.failure?.error ?? new Error('The native run has no such step'));
+      return promise;
+    }
+    const attachment: Attachment = {
+      sink,
+      step: index,
+      id: `msg_${randomUUID()}`,
+      done: false,
+      resolve,
+      reject,
+    };
+    this.attachments.add(attachment);
+    if (index >= this.steps.length - 1) {
+      clearTimeout(this.grace);
+    }
+    sink.signal.addEventListener('abort', () => this.left(attachment), { once: true });
+    sink.emit?.('message_start', {
+      message: {
+        id: attachment.id,
+        type: 'message',
+        role: 'assistant',
+        model: sink.model,
+        content: [],
+        stop_reason: null,
+        stop_sequence: null,
+        usage: zeroUsage(),
+      },
+    });
+    const step = this.steps[index];
+    if (step) {
+      for (const block of step.blocks) {
+        this.replay(attachment, block);
+      }
+      if (step.closed) {
+        this.deliver(attachment);
+      }
+    }
+    return promise;
+  }
+
+  /** A request left: while it streamed an open step, the run goes with it. */
+  private left(attachment: Attachment) {
+    if (attachment.done) {
+      return;
+    }
+    attachment.done = true;
+    this.attachments.delete(attachment);
+    if (!this.steps[attachment.step]?.closed) {
+      this.abort('Claude Code stopped the native run');
+    }
+    attachment.resolve();
+  }
+
+  private get current(): Step {
+    const step = this.steps.at(-1);
+    if (!step) {
+      throw new Error('A native run has no step');
+    }
+    return step;
+  }
+
+  private started(index: number, block: ResponseContentBlock) {
+    this.blocks.set(index, {
+      block: block.type === 'tool_use' ? { ...block, input: {} } : structuredClone(block),
+      json: '',
+      events: [['content_block_start', { index, content_block: block }]],
+    });
+    const current = this.current;
+    if (block.type === 'tool_use' && isDisplayRow(block)) {
+      // Blank text between rows is not shown.
+      this.tentative = undefined;
+      current.rows.push(block.id);
+      this.assign(index, this.steps.length - 1);
+    } else if (!current.rows.length) {
+      this.assign(index, this.steps.length - 1);
+    } else if (block.type === 'text' && !block.text.trim()) {
+      // After rows, text starts a step only once it shows something.
+      this.tentative = index;
+    } else {
+      this.cut(index);
+    }
+  }
+
+  private delta(index: number, delta: Extract<ContentEventBody, { delta: unknown }>['delta']) {
+    const state = this.blocks.get(index);
+    if (!state) {
+      return;
+    }
+    const event: BlockEvent = ['content_block_delta', { index, delta }];
+    state.events.push(event);
+    if (delta.type === 'text_delta' && state.block.type === 'text') {
+      state.block.text += delta.text;
+    } else if (delta.type === 'input_json_delta') {
+      state.json += delta.partial_json;
+    }
+    if (index === this.tentative) {
+      if (delta.type === 'text_delta' && delta.text.trim()) {
+        this.tentative = undefined;
+        this.cut(index);
+      }
+      return;
+    }
+    this.forward(index, event);
+  }
+
+  private stopped(index: number) {
+    const state = this.blocks.get(index);
+    if (!state) {
+      return;
+    }
+    if (state.block.type === 'tool_use' && state.json) {
+      try {
+        state.block.input = JSON.parse(state.json);
+      } catch {
+        // The engine parses the streamed arguments itself; the reply keeps none.
+      }
+    }
+    const event: BlockEvent = ['content_block_stop', { index }];
+    state.events.push(event);
+    if (index === this.tentative) {
+      this.tentative = undefined;
+      return;
+    }
+    this.forward(index, event);
+  }
+
+  /** Ends the current step after its rows; `index` opens the next. */
+  private cut(index: number) {
+    this.close(this.steps.length - 1);
+    this.steps.push({ blocks: [], rows: [], closed: false, final: false });
+    this.assign(index, this.steps.length - 1);
+    if (!this.settled && ![...this.attachments].some((a) => a.step === this.steps.length - 1)) {
+      clearTimeout(this.grace);
+      this.grace = setTimeout(() => this.abort('No request continued the native run'), graceMs);
+      this.grace.unref();
+    }
+  }
+
+  private close(index: number) {
+    const step = this.steps[index];
+    if (!step || step.closed) {
+      return;
+    }
+    step.closed = true;
+    for (const attachment of this.attachments) {
+      if (attachment.step === index) {
+        this.deliver(attachment);
+      }
+    }
+  }
+
+  private assign(index: number, step: number) {
+    this.steps[step]?.blocks.push(index);
+    this.owner.set(index, step);
+    for (const attachment of this.attachments) {
+      if (attachment.step === step) {
+        this.replay(attachment, index);
+      }
+    }
+  }
+
+  private forward(index: number, [name, value]: BlockEvent) {
+    const step = this.owner.get(index);
+    for (const attachment of this.attachments) {
+      if (attachment.step === step && !attachment.done) {
+        attachment.sink.emit?.(name, { ...value, index: this.local(index) } as ContentEventBody);
+      }
+    }
+  }
+
+  private replay(attachment: Attachment, index: number) {
+    for (const event of this.blocks.get(index)?.events ?? []) {
+      attachment.sink.emit?.(event[0], {
+        ...event[1],
+        index: this.local(index),
+      } as ContentEventBody);
+    }
+  }
+
+  /** A block's index within its own step's reply. */
+  private local(index: number): number {
+    const step = this.steps[this.owner.get(index) ?? -1];
+    return step ? step.blocks.indexOf(index) : 0;
+  }
+
+  private reply(attachment: Attachment, step: Step): MessagesResponse {
+    const content = step.blocks.flatMap((index) => {
+      const block = this.blocks.get(index)?.block;
+      return block ? [structuredClone(block)] : [];
+    });
+    const result = step.final ? this.result : undefined;
+    return {
+      id: attachment.id,
+      type: 'message',
+      role: 'assistant',
+      model: result?.model ?? attachment.sink.model,
+      content,
+      stop_reason: step.final ? 'end_turn' : 'tool_use',
+      stop_sequence: null,
+      // Only the last step reports the turn: a step's own count would add up K times,
+      // and a context count between steps could start a compaction mid-run.
+      usage: result ? structuredClone(result.usage) : zeroUsage(),
+      ...(result?.multi_usage ? { multi_usage: structuredClone(result.multi_usage) } : {}),
+    };
+  }
+
+  private deliver(attachment: Attachment) {
+    const step = this.steps[attachment.step];
+    if (attachment.done || !step?.closed) {
+      return;
+    }
+    attachment.done = true;
+    this.attachments.delete(attachment);
+    attachment.sink.deliver(this.reply(attachment, step), step.final).then(
+      () => attachment.resolve(),
+      (error: unknown) => attachment.reject(error),
+    );
+  }
+
+  private finish(result: MessagesResponse) {
+    clearTimeout(this.grace);
+    if (!this.blocks.size) {
+      // A harness that answered without streaming its content (a cached reply).
+      this.ingest(result.content);
+    }
+    this.tentative = undefined;
+    this.result = result;
+    if (this.current.rows.length) {
+      // The turn's last message must say something; this opens the last step.
+      this.ingest([{ type: 'text', text: followUpFallback }], syntheticBase + this.steps.length);
+    }
+    this.current.final = true;
+    this.close(this.steps.length - 1);
+  }
+
+  private ingest(content: readonly ResponseContentBlock[], base = 0) {
+    content.forEach((block, offset) => {
+      const index = base + offset;
+      this.emit('content_block_start', { index, content_block: emptied(block) });
+      if (block.type === 'text') {
+        this.emit('content_block_delta', {
+          index,
+          delta: { type: 'text_delta', text: block.text },
+        });
+      } else if (block.type === 'tool_use') {
+        this.emit('content_block_delta', {
+          index,
+          delta: { type: 'input_json_delta', partial_json: JSON.stringify(block.input) },
+        });
+      }
+      this.emit('content_block_stop', { index });
+    });
+  }
+
+  private fail(error: unknown) {
+    clearTimeout(this.grace);
+    this.failure = { error };
+    for (const attachment of [...this.attachments]) {
+      if (!this.steps[attachment.step]?.closed) {
+        attachment.done = true;
+        this.attachments.delete(attachment);
+        attachment.reject(error);
+      }
+    }
+  }
+}
+
+/** A block as its start event carries it, before its deltas. */
+function emptied(block: ResponseContentBlock): ResponseContentBlock {
+  if (block.type === 'text') {
+    return { type: 'text', text: '' };
+  }
+  return block.type === 'tool_use' ? { ...block, input: {} } : block;
+}
+
+/** The session of a `[session, agent]` scope. */
+function sessionOf(scope: string): string | undefined {
+  try {
+    const parsed: unknown = JSON.parse(scope);
+    return Array.isArray(parsed) ? String(parsed[0]) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The newest native run of each session and worker. */
+export class StepRuns {
+  private readonly runs = new Map<string, StepRun>();
+
+  /** A new run for the scope; a run it still holds is stopped, never resumed by another. */
+  start(scope: string, provider: string, request: string): StepRun {
+    this.runs.get(scope)?.abort('A new request replaced the native run');
+    this.runs.delete(scope);
+    const run = new StepRun(scope, provider, request);
+    setBounded(this.runs, scope, run, maximumRuns, 'lru');
+    return run;
+  }
+
+  current(scope: string): StepRun | undefined {
+    return this.runs.get(scope);
+  }
+
+  /**
+   * The run and step that follow the step whose rows `ids` answer, for its own
+   * scope and provider only; undefined when no run here wrote them.
+   */
+  continuation(
+    scope: string,
+    provider: string,
+    ids: readonly string[],
+  ): { run: StepRun; step: number } | undefined {
+    for (const run of this.runs.values()) {
+      const step = run.stepOf(ids);
+      if (step < 0) {
+        continue;
+      }
+      if (run.scope !== scope || run.provider !== provider) {
+        throw new FollowUpRefused(refusedFollowUp);
+      }
+      return { run, step: step + 1 };
+    }
+    return undefined;
+  }
+
+  /** Stops the scope's run between steps; the mod asks at the end of each harness turn. */
+  cancel(scope: string) {
+    this.runs.get(scope)?.abortIfIdle('The Claude Code turn ended');
+  }
+
+  forgetSession(session: string) {
+    for (const [scope, run] of this.runs) {
+      if (sessionOf(scope) === session) {
+        run.abort('The Claude Code session ended');
+        this.runs.delete(scope);
+      }
+    }
+  }
+}

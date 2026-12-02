@@ -124,7 +124,7 @@ instead of treating the example as a stable public specification.
 | Workers | `tool.describe` (Agent), `agent.offer`, `agent.spawn`, `classic.SubagentStart`, `ui.render` (ToolUse, AgentRow, Spinner) | Multi registers no agent types. Resolves the Agent tool's `model`, for any agent type, against the provider model catalog at spawn (the gateway removes it from successful Messages replies and records it by session and tool_use id before the engine sees it, avoiding a `tool.call` rewrite and local classification), leaving the task's description as the model wrote it, and announces each worker to the gateway (which records what it inherits and never refuses the spawn). The worker keeps its agent type's name wherever the engine names it. The hooks fill only what the engine would not: the compact Agent row's description gains the provider model (`Explore(Find tests · gpt-6-luna)`, since the engine draws a bare `Agent` for an input naming a provider model; read from `$.state` so a resolved spawn redraws it), and the agent list row's `body` (the engine's columns: the type padded to the longest listed name, the task, the run's newest action from `workerSteps` with paths relative to the session's directory, and the time, plus tokens for an OpenAI or Zen worker, whose loop the engine counts). While the main loop runs a Multi model, the `Spinner` word is the CLI's name and its newest action. Nothing is drawn that Claude Code does not draw for its own agents. The Agent description lists the provider models (`GET /multi/mod/models`) while any provider is signed in. Every spawn asks the gateway once, since only it knows whether the call named a provider model; a spawn that stays on Claude skips gateway registration when its type is natively Claude: a built-in on a Claude session is classified locally, any other type by the gateway's offer (its model must not be a Multi model, so a definition pinned to `multi/openai/...` keeps registration), and `classic.SubagentStart` keeps the record for a routed spawn and while any loop of the session runs a Multi model. |
 | Native action rows | `$.tool.register`, `turn.step`, `tool.describe`, `tool.check`, `tool.call`, `ui.render` for `ToolUse` and `ToolResult` | Registers a display tool per native tool name the gateway offers, lazily: at a harness prompt, before a harness worker spawns, and before a harness step when the catalog changed. A session that never runs a harness lists none. It defers them behind ToolSearch, allows only calls carrying a gateway-issued token, answers those with the native output from `POST /multi/mod/display`, and draws each row as Claude Code draws the built-in the native tool mirrors (Read, Bash, Grep, Glob, LS, Edit, Write), under the native tool's name. `ToolGroup` folding stays the engine's. |
 | Usage UI | `command.run`, `$.ui.open` (`isPlaced`), `$.ui.toast`, `$.state`, `ui.render` for `Pane`, `ui.message` | Opens the interactive usage pane, renders its literal `Client` module from `$.state` (a write redraws it; nothing invalidates), and handles bounded refresh/receipt/toggle messages. A pane that waits undrawn is announced with a toast and its numbers are returned as text. |
-| Lifecycle | `turn.step`, `turn.complete`, `session.end`, `$.clock.every`, `$.ui.status` | Records each loop's model, sends telemetry for a Multi step only, polls a harness run's status on a `$.clock` timer cancelled at `turn.complete` and `session.end` (the newest action is kept in `$.state` `workerSteps` for the agent list and spinner; the plugin status line, which Claude Code draws as a warning, names only a failed run, as `Cursor composer-2.5 · failed 3s · <reason>`), completes/cancels runs, and forgets session-scoped state when the session ends (exit, `/clear` and resume alike). `session.detach` fires when any client leaves the roster, a session still running, so it is not hooked. |
+| Lifecycle | `turn.step`, `turn.complete`, `session.end`, `$.clock.every`, `$.ui.status` | Records each loop's model, sends telemetry for a Multi step only, polls a harness run's status on a `$.clock` timer cancelled at `turn.complete` and `session.end` (a harness turn's `turn.complete` also posts `/multi/mod/run/cancel`, which stops a run left between steps) (the newest action is kept in `$.state` `workerSteps` for the agent list and spinner; the plugin status line, which Claude Code draws as a warning, names only a failed run, as `Cursor composer-2.5 · failed 3s · <reason>`), completes/cancels runs, and forgets session-scoped state when the session ends (exit, `/clear` and resume alike). `session.detach` fires when any client leaves the roster, a session still running, so it is not hooked. |
 | Compaction | `session.compact` | Asks the gateway to run a native-harness summary turn without native tools, and skips Claude Code's early summary preparation. A gateway that does not answer never stops a compaction. |
 | Local control plane | `$.http.fetch`, `$.env.get`, `$.clock.sleep` | `gateway.ts` calls authenticated loopback `/multi/mod/*` routes with an explicit method, a body bounded in bytes, and a `$.clock` deadline (1.5 s, 8.5 s for usage). Policy readiness is one request the gateway holds until discovery ends (bounded at 8 s), so no hook loops. |
 | Hook state | `$.state` (`atom`, `read`, `update`), `types/multi-core.d.ts` | The policy snapshot, loop and spawn models, offer classification, display tools and usage panes live in `$.state`, declared by the `types` file `.claude-plugin/plugin.json` names, so a hot reload keeps them and a drawing that reads one is redrawn when it changes. Only per-call memos (a row's input between draws) and timers stay in module memory. |
@@ -159,9 +159,9 @@ usage fields carry the turn's last call when the harness reports per-call usage
 (Antigravity and Grok; Cursor reports only run sums). What the turn consumed stays
 on `multi_usage`: `consumed_input_tokens`, `consumed_output_tokens`,
 `consumed_cache_read_tokens`, `consumed_cache_creation_tokens`, `reasoning_tokens`,
-`total_tokens`, and `model_calls`. The follow-up message that answers a reply's
-display rows repeats that context with zero output, because it is the turn's last
-response. The receipts ledger charges the `consumed_*` fields when present and the
+`total_tokens`, and `model_calls`. A run served in several steps reports them on its
+last step only, because it is the turn's last response; the steps before it report
+zero. The receipts ledger charges the `consumed_*` fields when present and the
 standard fields otherwise, and records the last response's context per receipt and
 per provider, so the pane shows context, consumption, and cache reads side by side.
 
@@ -271,17 +271,30 @@ session and tool_use id, and `tool.call` refuses the rest, so a model-originated
 is denied with a reason that says so. OpenAI and Zen workers run Claude's own tools
 and are untouched.
 
-**The turn's last message.** The engine runs a reply's rows and then asks for the
-turn's next message, and a worker's parent receives the worker's last message. So
-once a reply has written a row, the rest of its text (the answer, the closing
-summary) is held as `multi_followup`, and the gateway answers that next request,
-whose last turn holds only the rows' results, with it, without a native run. The
-harness's record of its reply includes that text, so the next turn's history still
-matches. The held text is bound to the session, worker and provider whose reply
-wrote the rows, and only that scope's request naming that reply's rows receives it;
-any other is refused, and a session's held texts are dropped when it ends.
-After a restart or an eviction the gateway reads it back from the harness's session
-record (`recordedResponse`); when no record holds it, the request fails explicitly.
+**Step by step.** A native run reaches Claude Code as Claude's own turn does: text
+streams as the harness writes it, each finished action's row appears as it finishes
+(the engine runs a tool as soon as its block ends, mid-stream), and the run is cut
+into one reply per step (`server/steps.ts`). A step ends with `stop_reason: tool_use`
+after its rows once visible content follows them; rows back to back share a step,
+and blank text between rows is not shown. The engine answers the step's rows and
+asks for the next message; that request, whose last turn holds only those rows'
+results, streams the same run on from where the step ended, without a native run of
+its own. The last step ends with `end_turn` and is the turn's last message, which a
+worker's parent receives (a run that ends on its rows gets a last step saying only
+that it finished). Only the last step reports usage, so steps neither add up nor
+start a compaction mid-run, and the run's receipt and completion are recorded once.
+The harness's record keeps the reply in its natural order, and `withoutDisplayTools`
+closes the steps (and the reminder-only turns between them) back into the one
+assistant turn it recorded. A continuation is served only to the session, worker
+and provider whose run wrote those rows; any other is refused. The run has one
+abort signal: it stops when a request streaming an open step goes away (Esc), when
+the mod's `turn.complete` posts `/multi/mod/run/cancel` for a run no request is
+streaming (Esc between steps, a turn limit), when a new request starts another run
+in the same scope, when the session ends, or when no request continues it within
+10 s. An identical retry of a step is served that step again. After a gateway
+restart the run is gone; its record then answers with the rest of its text, without
+rows, whose tokens died with the gateway, and when no record holds it the request
+fails explicitly.
 An action whose completion never arrives is settled when the run ends as
 unconfirmed: its row's dot is `inactive` with an `Unconfirmed:` result, and the
 closing summary counts it without listing it under `Changed:`.

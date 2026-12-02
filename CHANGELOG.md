@@ -44,6 +44,15 @@ Multi starts with plain `claude`: install the plugins, run `/reload-plugins`, an
 - **Live checks.** `test:live:front-door` became `test:live:session` (a plain `claude`
   session), and `test:live:desktop` runs the same check in a desktop session.
   `test:live:install` checks the gateway's first run and uninstall.
+- **Other CLIs stream as they work.** An Antigravity, Cursor or Grok run now looks in
+  Claude Code like a Claude turn: text streams as the CLI writes it, each action's row
+  appears as it finishes, and the text the CLI writes between actions arrives then,
+  instead of in one block when the run ends. Multi serves the run as one Claude Code
+  reply per step, ending each after its action rows, and the next request continues
+  the same run, so the turn's last message is the CLI's own final answer (what a
+  worker hands its parent). Esc stops the run during a step or between steps. Only the
+  last step reports token usage, so a run is counted once and never starts a
+  compaction midway. A reply saved before this change still replays.
 
 ## 0.4.5 — 2026-11-30
 

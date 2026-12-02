@@ -1,0 +1,264 @@
+// Opt-in: a native run reaches Claude Code step by step, as Claude's own turn does.
+// Needs an agy login and the Multi mod (loaded here from this checkout with --plugin-dir,
+// which starts the gateway in the session). Connecting Antigravity points agy's global
+// permission hook at this checkout, as any run of it does. One small Antigravity turn; `--worker` adds a
+// Claude turn that hands one small task to an Antigravity worker.
+//
+// Checks, from Claude Code's own stream as it arrives: every reply but the last ends with
+// `tool_use` after its display rows, the last ends with `end_turn`, the text agy writes
+// between its actions arrives in its own step (not in one block at the end), and a
+// worker's parent receives the worker's last message.
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  antigravityDefaultWorkerModel,
+  discoverAntigravityModels,
+} from '../../plugins/multi-antigravity/src/models.ts';
+import {
+  executableInvocation,
+  resolveExecutable,
+} from '../../plugins/multi-core/src/gateway/util/executable.ts';
+import { terminateProcessTree } from '../../plugins/multi-core/src/gateway/util/process-tree.ts';
+import {
+  certificateFiles,
+  trustedCertificate,
+} from '../../plugins/multi-core/src/launch/certificate.ts';
+import { isolatedEnvironment } from './environment.ts';
+
+const args = process.argv.slice(2);
+if (args.includes('--help')) {
+  console.log(
+    'Usage: node test/live/native-streaming.ts [--model MODEL] [--worker]\nOne bounded Antigravity turn on the worker default model (its low variant when agy advertises one); --worker adds one Claude turn with an Antigravity worker. Keeps temporary evidence; no global settings changes.',
+  );
+  process.exit(0);
+}
+const modelOption = args.includes('--model') ? args[args.indexOf('--model') + 1] : undefined;
+const withWorker = args.includes('--worker');
+
+const models = await discoverAntigravityModels();
+const defaultId = antigravityDefaultWorkerModel(models.map(({ id }) => id));
+const lowId = defaultId && `${defaultId.replace(/-(low|medium|high|xhigh|max)$/, '')}-low`;
+const id = modelOption ?? (models.some((model) => model.id === lowId) ? lowId : defaultId);
+assert(id, 'agy advertises no Gemini model to default to; pass --model');
+const model = id.startsWith('multi/antigravity/') ? id : `multi/antigravity/${id}`;
+assert(
+  models.some((candidate) => candidate.model === model),
+  `Model is not advertised by agy: ${id}`,
+);
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const claudePath = resolveExecutable('claude');
+const invoke = (args: string[]) => executableInvocation(claudePath, args);
+const cwd = await mkdtemp(path.join(os.tmpdir(), 'native-streaming-'));
+await writeFile(path.join(cwd, 'notes.txt'), 'alpha\nbeta\ngamma\n');
+await writeFile(path.join(cwd, 'more.txt'), 'delta\n');
+// As sessions do once an earlier session installed the front door's certificate.
+const trustFile = certificateFiles().trust;
+const settingsFile = path.join(cwd, 'settings.json');
+await writeFile(
+  settingsFile,
+  JSON.stringify(
+    (await trustedCertificate(await readFile(trustFile, 'utf8').catch(() => undefined)))
+      ? { env: { NODE_EXTRA_CA_CERTS: trustFile } }
+      : {},
+  ),
+  { mode: 0o600 },
+);
+console.log(`Model: ${model}\nArtifacts: ${cwd}`);
+
+type Line = { at: number; value: Record<string, unknown> };
+
+/** Runs Claude Code on this checkout's mod and keeps each stdout line with its arrival time. */
+async function claude(name: string, prompt: string, mainModel: string, tools: string) {
+  const lines: Line[] = [];
+  let pending = '';
+  let diagnostics = '';
+  const started = Date.now();
+  const invocation = invoke([
+    '-p',
+    prompt,
+    '--model',
+    mainModel,
+    '--permission-mode',
+    'bypassPermissions',
+    '--tools',
+    tools,
+    '--strict-mcp-config',
+    '--setting-sources',
+    '',
+    '--settings',
+    settingsFile,
+    '--plugin-dir',
+    root,
+    '--disable-slash-commands',
+    '--no-session-persistence',
+    '--output-format',
+    'stream-json',
+    '--verbose',
+    '--include-partial-messages',
+  ]);
+  const child = spawn(invocation.command, invocation.args, {
+    ...invocation.options,
+    cwd,
+    detached: process.platform !== 'win32',
+    env: isolatedEnvironment({
+      // A print run the mod serves.
+      MULTI_SERVE: '1',
+      ANTHROPIC_BASE_URL: 'https://api.anthropic.com',
+      NODE_USE_SYSTEM_CA: '1',
+      USERPROFILE: process.env.USERPROFILE,
+      HOME: process.env.HOME,
+      MULTI_ENABLED_PROVIDERS: 'antigravity',
+      // The Antigravity adapter connects only where this is set.
+      MULTI_ANTIGRAVITY: '1',
+      CLAUDE_CODE_MAX_TURNS: '12',
+    }),
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  child.stdout.on('data', (chunk: Buffer) => {
+    pending += chunk.toString('utf8');
+    const parts = pending.split('\n');
+    pending = parts.pop() ?? '';
+    for (const part of parts) {
+      try {
+        lines.push({ at: Date.now() - started, value: JSON.parse(part) });
+      } catch {
+        // Not a stream-json line.
+      }
+    }
+  });
+  child.stderr.on('data', (chunk) => {
+    diagnostics += chunk;
+  });
+  const timer = setTimeout(() => {
+    if (child.pid) {
+      terminateProcessTree(child.pid, { platform: process.platform });
+    }
+  }, 300000);
+  const code = await new Promise<number | null>((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', resolve);
+  }).finally(() => clearTimeout(timer));
+  await writeFile(
+    path.join(cwd, `${name}.jsonl`),
+    lines.map((line) => JSON.stringify(line)).join('\n'),
+  );
+  await writeFile(path.join(cwd, `${name}.stderr.txt`), diagnostics);
+  assert.equal(code, 0, `${name}: Claude exited ${code}; see ${cwd}`);
+  return lines;
+}
+
+type Reply = {
+  start: number;
+  stop?: number;
+  stopReason?: string;
+  text: string;
+  firstText?: number;
+  rows: string[];
+};
+
+const record = (value: unknown): Record<string, unknown> =>
+  value !== null && typeof value === 'object' ? (value as Record<string, unknown>) : {};
+
+/** Folds one main-loop stream event into the replies so far. */
+function fold(result: Reply[], at: number, event: Record<string, unknown>) {
+  const current = result.at(-1);
+  const block = record(event.content_block);
+  const delta = record(event.delta);
+  if (event.type === 'message_start') {
+    result.push({ start: at, text: '', rows: [] });
+  } else if (!current) {
+    return;
+  } else if (event.type === 'content_block_start' && block.type === 'tool_use') {
+    current.rows.push(String(block.name));
+  } else if (event.type === 'content_block_delta' && delta.type === 'text_delta') {
+    current.text += String(delta.text);
+    current.firstText ??= at;
+  } else if (event.type === 'message_delta') {
+    current.stopReason = String(delta.stop_reason);
+  } else if (event.type === 'message_stop') {
+    current.stop = at;
+  }
+}
+
+/** The main loop's API replies, from the partial-message stream. */
+function replies(lines: Line[]): Reply[] {
+  const result: Reply[] = [];
+  for (const { at, value } of lines) {
+    if (value.type === 'stream_event' && !value.parent_tool_use_id) {
+      fold(result, at, record(value.event));
+    }
+  }
+  return result;
+}
+
+const lines = await claude(
+  'main',
+  [
+    'Do these steps in order, one at a time, and write the sentences as plain text:',
+    '1. Write one short sentence saying you will read notes.txt.',
+    '2. Read notes.txt.',
+    '3. Write one short sentence saying what its first line is and that you will now list the folder.',
+    '4. List the files in the current folder.',
+    '5. Reply with one final line: "DONE <number of files>".',
+  ].join('\n'),
+  model,
+  'Read,Glob,Grep,Bash',
+);
+const steps = replies(lines);
+const timeline = steps
+  .map(
+    (step, index) =>
+      `#${index} start ${step.start} ms, text at ${step.firstText ?? '-'} ms, rows [${step.rows.join(', ')}], ${step.stopReason} at ${step.stop} ms: ${JSON.stringify(step.text.slice(0, 80))}`,
+  )
+  .join('\n');
+console.log(timeline);
+await writeFile(path.join(cwd, 'timeline.txt'), timeline);
+
+const last = steps.at(-1);
+assert(last && steps.length >= 2, `expected several steps; see ${cwd}`);
+assert.equal(last.stopReason, 'end_turn', 'the last step does not end the turn');
+assert.equal(last.rows.length, 0, 'the last step carries rows');
+for (const step of steps.slice(0, -1)) {
+  assert.equal(step.stopReason, 'tool_use', 'a step before the last does not end on its rows');
+  assert(
+    step.rows.length && step.rows.every((row) => row.startsWith('mcp__multi-core__')),
+    `a step before the last has no display rows: ${step.rows.join(', ')}`,
+  );
+}
+const middle = steps.slice(1, -1).filter((step) => step.text.trim());
+assert(
+  middle.length,
+  'no text arrived between two actions: agy either wrote none or it was held to the end',
+);
+assert.match(last.text, /DONE\s+\d+/, 'the final line is missing from the last step');
+console.log(
+  `PASS: ${steps.length} steps; text between actions arrived ${middle.length} time(s) before the run ended.`,
+);
+
+if (withWorker) {
+  const marker = `STREAMING_WORKER_${Date.now()}`;
+  // A worker names the model without its effort; the effort is the Agent call's own.
+  const base = id.replace(/-(low|medium|high|xhigh|max)$/, '');
+  const workerLines = await claude(
+    'worker',
+    `Use the general-purpose agent type with model ${base} and effort low, in the foreground (not in the background), to read notes.txt and then answer with exactly "${marker} <its first line>". Then reply with the agent's answer and nothing else.`,
+    'sonnet',
+    'Agent,Read,Glob,Grep,Bash',
+  );
+  // The turn's last result: a backgrounded worker's answer arrives in a later turn.
+  const results = workerLines.filter((line) => line.value.type === 'result');
+  assert.match(
+    String(results.at(-1)?.value.result ?? ''),
+    new RegExp(`${marker} alpha`),
+    'the worker answer did not reach its parent',
+  );
+  console.log('PASS: the worker handed its last message to its parent.');
+}
+console.log(
+  `Claude ${spawnSync(invoke(['--version']).command, invoke(['--version']).args, { encoding: 'utf8' }).stdout.trim()}, Node ${process.version}`,
+);

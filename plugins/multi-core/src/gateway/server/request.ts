@@ -240,6 +240,7 @@ export function authorizeRequest(
       '/multi/mod/detach',
       '/multi/mod/compact/authorize',
       '/multi/mod/compact/cancel',
+      '/multi/mod/run/cancel',
     ].includes(url.pathname) ||
     !['POST', 'GET', 'HEAD'].includes(req.method ?? '')
   ) {

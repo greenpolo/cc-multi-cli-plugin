@@ -4,11 +4,8 @@ import { randomUUID } from 'node:crypto';
 import type http from 'node:http';
 import { type PreparedRequest, ProviderAuthError, UpstreamFailure } from '../direct/request.ts';
 import {
-  emitHandback,
   handbackOffered,
   handbackRequestKind,
-  recordedReport,
-  withHandback,
   withoutHarnessHandback,
 } from '../harness/handback.ts';
 import { nativeHarnessErrorStatus } from '../harness/native-harness.ts';
@@ -19,13 +16,7 @@ import {
   withoutDisplayTools,
 } from '../mod/display-rows.ts';
 import { harnessProvider } from '../providers/provider.ts';
-import type {
-  Emit,
-  MessagesRequest,
-  MessagesResponse,
-  ServedReply,
-  TerminalEmit,
-} from './messages.ts';
+import type { MessagesRequest, MessagesResponse, ServedReply, TerminalEmit } from './messages.ts';
 import {
   BadRequest,
   externalModel,
@@ -120,27 +111,6 @@ export function emitTerminal(emit: TerminalEmit, response: ServedReply): void {
     usage: response.usage,
   });
   emit('message_stop', {});
-}
-
-export function finishHarnessDelivery(
-  nativeResult: MessagesResponse,
-  deliverHandback: boolean,
-  body: MessagesRequest,
-  emit: Emit,
-): MessagesResponse {
-  if (!deliverHandback) {
-    return nativeResult;
-  }
-  const result =
-    nativeResult.multi_followup === undefined
-      ? withHandback(nativeResult, recordedReport(nativeResult) ?? '')
-      : nativeResult;
-  if (body.stream) {
-    if (result !== nativeResult) {
-      emitHandback(emit, result);
-    }
-  }
-  return result;
 }
 
 function errorStatus(error: unknown): number {
