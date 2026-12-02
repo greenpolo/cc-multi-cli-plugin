@@ -87,7 +87,7 @@ const marker = 'DESKTOP_WORKER_OK';
 const prompt = [
   'Do exactly two things, then reply with both outputs and nothing else.',
   '1. Run this Bash command yourself: echo "proxy=[$HTTPS_PROXY|$https_proxy]"',
-  `2. Use the general-purpose agent type with model gpt-6-astra to run the Bash command \`echo ${marker}\` and report its output.`,
+  `2. Use the general-purpose agent type with model gpt-6.2-astra to run the Bash command \`echo ${marker}\` and report its output.`,
 ].join('\n');
 console.log(`Claude: ${claude}\nArtifacts: ${cwd}`);
 const before = new Set(servedGateways());

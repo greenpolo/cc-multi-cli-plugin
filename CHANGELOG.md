@@ -35,6 +35,14 @@ Multi starts with plain `claude`: install the plugins, run `/reload-plugins`, an
 - **A session names a provider that brought no models.** When an enabled provider is
   signed out or its CLI is missing, the session's start says which and the command that
   fixes it, instead of writing it only to a debug log.
+- **Gemini rows are back in `/model`, and the picker lists only current models.**
+  Claude Code 2.1.334 hides a custom row whose ID carries `[1m]`, which hid every
+  Gemini row; Antigravity rows now use the 200K default and show again. By default
+  Antigravity lists one row per model (Gemini 4 Neon, Carbon, Hydrogen, Claude Opus 5.5,
+  Sonnet 5.5); Orchestrator presets come with `/multi-core:setup all`. There is no
+  separate xhigh row: Claude's xhigh or max effort runs agy's xhigh variant. OpenAI drops the older
+  `gpt-6.1-sol` and `gpt-6-astra`.
+  `MULTI_DISABLE_1M_CONTEXT` is gone.
 - **Fixed: a plugin reload left Multi half-working.** After `/reload-plugins`, the new
   gateway sent its traffic through the old, stopped one, and never received the
   session's permission mode, so native runs used defaults. The mod now restores the

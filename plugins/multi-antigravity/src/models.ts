@@ -68,26 +68,30 @@ export async function discoverAntigravityModels(
   return parseAntigravityModels(stdout);
 }
 
+/** agy's effort suffixes. Each groups behind one row; Claude's effort picks the variant. */
+const EFFORT_SUFFIX = /-(low|medium|high|xhigh)$/;
+
 /**
- * `agy models` also lists an `xhigh` variant for some models. Claude Code offers `xhigh` only
- * on profiles that would change how it treats the row, so `/effort` cannot reach it: the
- * variant keeps its own `/model` row and always runs at the effort its ID names.
+ * What `/model` lists by default: one row per model. agy's Orchestrator presets wait for
+ * the full catalog (`/multi-core:setup all`).
  */
-const PINNED_EFFORT = /-xhigh$/;
+export function antigravityDefaultRows(rows: readonly AntigravityModel[]): AntigravityModel[] {
+  return rows.filter(({ id }) => !id.includes('-orchestrator'));
+}
 
 /** Group only suffix variants with no independently advertised base identity. */
 export function antigravityPickerOptions(models: readonly AntigravityModel[]): AntigravityModel[] {
   const nativeIds = new Set(models.map(({ id }) => id));
   const rows = new Map<string, AntigravityModel>();
   for (const option of models) {
-    const base = option.id.replace(/-(low|medium|high)$/, '');
+    const base = option.id.replace(EFFORT_SUFFIX, '');
     if (base === option.id || nativeIds.has(base)) {
       rows.set(option.id, option);
     } else if (!rows.has(base)) {
       rows.set(base, {
         id: base,
         model: `multi/antigravity/${base}`,
-        label: option.label.replace(/(?:\s*[-·]\s*|\s+|\s*\()(low|medium|high)\)?$/i, ''),
+        label: option.label.replace(/(?:\s*[-·]\s*|\s+|\s*\()(low|medium|high|xhigh)\)?$/i, ''),
       });
     }
   }
@@ -103,8 +107,8 @@ export function antigravityDefaultWorkerModel(ids: readonly string[]): string | 
   let best: { id: string; rank: number[] } | undefined;
   for (const id of ids) {
     const match = /^gemini-(\d+)(?:\.(\d+))?(?:-|$)/.exec(id);
-    // A pinned effort row (`<base>-xhigh` beside `<base>`) is never the default.
-    if (!match || (PINNED_EFFORT.test(id) && ids.includes(id.replace(PINNED_EFFORT, '')))) {
+    // A worker runs at medium unless its effort says otherwise, so xhigh is never the default.
+    if (!match || id.endsWith('-xhigh')) {
       continue;
     }
     // Pro before Flash, Flash before Flash-Lite; equal ranks fall to the greater id so the
@@ -159,48 +163,17 @@ export function selectAntigravityModel(
     throw new Error('Unknown Antigravity model; run agy models for native selections.');
   }
   const selected = native ?? defaultVariant(models, row.id);
-  if (effort === undefined || PINNED_EFFORT.test(selected.id)) {
+  if (effort === undefined) {
     return selected;
   }
-  // agy's levels top out at high, so Claude's xhigh and max run as high.
-  const level = effort === 'low' || effort === 'medium' ? effort : 'high';
-  const base = selected.id.replace(/-(low|medium|high)$/, '');
+  const level = effort === 'low' || effort === 'medium' || effort === 'high' ? effort : 'xhigh';
+  const base = selected.id.replace(EFFORT_SUFFIX, '');
   if (base === selected.id) {
-    return { ...selected, effort: level };
+    // agy's own effort levels top out at high.
+    return { ...selected, effort: level === 'xhigh' ? 'high' : level };
   }
-  // A model without that variant runs at its default rather than failing.
-  return models.find((option) => option.id === `${base}-${level}`) ?? selected;
-}
-
-/**
- * Families whose native input window is about a million tokens. Gemini 3.x Flash and Pro
- * take 1,048,576. Every other advertised model keeps the conservative default, because its
- * window is smaller or unestablished: GPT-OSS 120B takes 131,072, and the Claude models
- * served here carry no 1M entitlement. The native catalog reports no capacity metadata, so
- * this list is the only place that claim is made.
- */
-const ONE_MILLION_FAMILIES = /^gemini(?:-|$)/;
-
-/** An opt-out set to an explicit negative reads as off, not as "the variable is present". */
-function optedOut(value: string | undefined): boolean {
-  return value !== undefined && !['', '0', 'false', 'no', 'off'].includes(value.toLowerCase());
-}
-
-/**
- * Claude reads a row's context window from a `[1m]` tag on the model ID before it consults
- * the `behavesAs` profile, and it matches `behavesAs` on the untagged spelling. Tagging a
- * row therefore states the provider's real window without adopting a Claude profile that
- * also advertises effort levels the provider does not have. The harness strips the tag
- * before it resolves the native model. `MULTI_DISABLE_1M_CONTEXT` opts out.
- */
-export function oneMillionContext(
-  model: string,
-  id: string,
-  env: NodeJS.ProcessEnv = process.env,
-): string {
-  const family = id.replace(/-(low|medium|high)$/, '');
-  if (optedOut(env.MULTI_DISABLE_1M_CONTEXT) || !ONE_MILLION_FAMILIES.test(family)) {
-    return model;
-  }
-  return `${model}[1m]`;
+  // Claude's xhigh and max take agy's xhigh variant, else high; a model without the
+  // variant runs at its default rather than failing.
+  const variant = (id: string) => models.find((option) => option.id === `${base}-${id}`);
+  return (level === 'xhigh' ? (variant('xhigh') ?? variant('high')) : variant(level)) ?? selected;
 }

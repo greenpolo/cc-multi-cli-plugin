@@ -15,7 +15,7 @@ Codex stores the ChatGPT login in its `auth.json`. Credential renewal is CLI-own
 
 Use `/model multi/openai/<model-id>` or choose a row in `/model`. Use `/effort <value>` for the main session.
 
-Models: `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-sol`, `gpt-6-astra`, `gpt-6.1-terra`,
+Models: `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra`,
 `gpt-6-luna`.
 
 ## Workers

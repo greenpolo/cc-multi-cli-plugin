@@ -146,7 +146,7 @@ function normalizeModels(value: string, previous?: string): string {
   for (const model of persisted) {
     if (!/^multi\/[a-z]+\/[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(model)) {
       throw new Error(
-        `Invalid picker model ID: ${JSON.stringify(model)}. Use full IDs such as multi/openai/gpt-6-astra, or all/none.`,
+        `Invalid picker model ID: ${JSON.stringify(model)}. Use full IDs such as multi/openai/gpt-6.2-astra, or all/none.`,
       );
     }
   }

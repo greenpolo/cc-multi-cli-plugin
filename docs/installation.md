@@ -72,7 +72,7 @@ selection persists; `/reload-plugins` or a new session shows it. Setting `MULTI_
 the environment overrides it for one session.
 
 ```text
-/multi-core:setup --models multi/openai/gpt-6-astra,multi/zen/kimi-k3
+/multi-core:setup --models multi/openai/gpt-6.2-astra,multi/zen/kimi-k3
 ```
 
 By default the picker shows all six OpenAI models, three Cursor rows, five Zen

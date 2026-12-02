@@ -12,7 +12,7 @@ want:
 
 - `all`: the full connected catalog.
 - `none`: no external rows; Claude's own models always stay listed.
-- `<id,id,...>`: only these full IDs, such as `multi/openai/gpt-6-astra` (see the
+- `<id,id,...>`: only these full IDs, such as `multi/openai/gpt-6.2-astra` (see the
   provider docs).
 - `+<id,id,...>`: the curated defaults plus these.
 
