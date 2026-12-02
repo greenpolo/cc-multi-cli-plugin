@@ -245,9 +245,11 @@ All three harnesses share their session store, in-flight exchange registry,
 response builder, durable completion, notices, failure classifier, and the
 transcript action summary from `plugins/multi-core/src/gateway/harness/`.
 Grok and Antigravity additionally share a CLI harness base (`harness/cli.ts`:
-the request flow around one native run), native process execution, text prompt
+the request flow around one native run), text prompt
 preparation, and the native action tracker (Cursor uses it too) that turns
-native actions into display rows; Cursor retains its
+native actions into display rows. Grok runs one CLI process per turn through the shared
+runner (`harness/process.ts`); Antigravity keeps one `agy` per conversation open in its
+stream-json input mode (`multi-antigravity/src/stream.ts`). Cursor retains its
 SDK and image-aware prompt format. Each provider still owns
 its own event grammar, CLI argument construction, usage accounting, and (for
 Cursor) SDK agent lifecycle. The shared layer owns turn leases, lock lifetime,

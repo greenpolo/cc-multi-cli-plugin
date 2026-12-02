@@ -17,6 +17,7 @@
     "test:live:permissions": "node test/live/native-permissions.ts",
     "test:live:antigravity": "node test/live/native-antigravity.ts",
     "test:live:antigravity-agent": "node test/live/native-antigravity-agent.ts",
+    "test:live:antigravity-stream": "node test/live/native-antigravity-stream.ts",
     "test:live:streaming": "node test/live/native-streaming.ts",
     "test:live:claude-tools": "node test/live/native-streaming.ts --subagent",
     "test:live:grok": "node test/live/native-grok.ts",

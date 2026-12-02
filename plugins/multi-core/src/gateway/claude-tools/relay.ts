@@ -2,12 +2,13 @@
 // run that started the CLI. It holds no tool and no state. Outside a Multi run (the CLI
 // used on its own) the environment names no run, and it offers nothing.
 
+import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import readline from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import { isRecord } from '../util/record.ts';
 import { answerMcp } from './mcp.ts';
-import { TOOLS_RUN, TOOLS_RUN_HEADER, TOOLS_URL } from './offer.ts';
+import { TOOLS_RUN, TOOLS_RUN_FILE, TOOLS_RUN_HEADER, TOOLS_URL } from './offer.ts';
 
 /**
  * One message to the run's gateway. `node:http` rather than `fetch`: a call waits as long
@@ -48,9 +49,22 @@ function forward(url: string, run: string, message: unknown): Promise<unknown> {
   });
 }
 
+/** The run this relay serves now: named in its environment, or in a file read per message. */
+function currentRun(): string | undefined {
+  const file = process.env[TOOLS_RUN_FILE];
+  if (file === undefined) {
+    return process.env[TOOLS_RUN];
+  }
+  try {
+    return readFileSync(file, 'utf8').trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 async function answer(message: unknown): Promise<unknown> {
   const url = process.env[TOOLS_URL];
-  const run = process.env[TOOLS_RUN];
+  const run = currentRun();
   if (!url || !run) {
     return answerMcp({ tools: [], call: () => Promise.reject(new Error('No tools')) }, message);
   }

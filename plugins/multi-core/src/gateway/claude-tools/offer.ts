@@ -25,6 +25,12 @@ export const TOOL_SERVER = 'claude_code';
 /** What a native run's environment carries so the relay it starts finds this run. */
 export const TOOLS_URL = 'MULTI_TOOLS_URL';
 export const TOOLS_RUN = 'MULTI_TOOLS_RUN';
+/**
+ * Where a CLI kept open across runs (Antigravity) names its run instead: a file the
+ * harness rewrites with the current run's token before each one, so the relay it started
+ * once follows every run.
+ */
+export const TOOLS_RUN_FILE = 'MULTI_TOOLS_RUN_FILE';
 export const TOOLS_RUN_HEADER = 'x-multi-tools-run';
 export const TOOLS_PATH = '/multi/tools';
 

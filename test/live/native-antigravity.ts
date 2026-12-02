@@ -6,11 +6,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {
-  type AntigravityRunOptions,
-  type AntigravityStreamEvent,
-  runAntigravity,
-} from '../../plugins/multi-antigravity/src/cli.ts';
+import type { AntigravityStreamEvent } from '../../plugins/multi-antigravity/src/cli.ts';
 import { AntigravityHarness } from '../../plugins/multi-antigravity/src/harness.ts';
 import { ensureAntigravityHooks } from '../../plugins/multi-antigravity/src/hooks.ts';
 import {
@@ -19,6 +15,7 @@ import {
   discoverAntigravityModels,
 } from '../../plugins/multi-antigravity/src/models.ts';
 import { antigravityPermissionPolicy } from '../../plugins/multi-antigravity/src/permissions.ts';
+import type { AntigravityProcessSpec } from '../../plugins/multi-antigravity/src/stream.ts';
 import type { PermissionContext } from '../../plugins/multi-core/src/gateway/providers/mode-hook.ts';
 import type {
   MessagesRequest,
@@ -105,10 +102,9 @@ const checkPermissions = async (runCwd: string, runContext: PermissionContext) =
   await ensureAntigravityHooks();
   return antigravityPermissionPolicy({ ...runContext, cwd: runCwd });
 };
-const run = async (options: AntigravityRunOptions) => {
-  runModels.push(options.model ?? '');
-  const onEvent = options.onEvent;
-  const wrapped = (event: AntigravityStreamEvent) => {
+const observeTurn = (spec: AntigravityProcessSpec) => {
+  runModels.push(spec.model ?? '');
+  return (event: AntigravityStreamEvent) => {
     if (event.event === 'init') {
       eventRecords.push({
         event: 'init',
@@ -129,16 +125,14 @@ const run = async (options: AntigravityRunOptions) => {
         toolNames.push(tool);
       }
     }
-    onEvent?.(event);
   };
-  return runAntigravity({ ...options, onEvent: wrapped });
 };
 
 function createHarness() {
   return new AntigravityHarness(models, {
     cwd,
     stateDirectory,
-    run,
+    observeTurn,
     checkPermissions,
   });
 }

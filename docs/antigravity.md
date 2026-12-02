@@ -46,8 +46,9 @@ Antigravity rows use Claude's 200K default window. Claude Code 2.1.334 hides a c
 ## Execution and permissions
 
 Claude's permission mode and tool rules take precedence. `agy` runs with native
-permissions skipped. The namespaced global hook reads `MULTI_ANTIGRAVITY_DENY`
-and `MULTI_ANTIGRAVITY_ALLOW`. Mapped tools follow Claude's rules: a denied `Bash`
+permissions skipped. The namespaced global hook reads the running turn's rules from
+the file `MULTI_ANTIGRAVITY_POLICY` names, which the gateway rewrites before each turn,
+so a permission mode change needs no restart. Mapped tools follow Claude's rules: a denied `Bash`
 denies `run_command`, and browser tools follow the `WebFetch` grant. Your `agy` setup
 stays yours: its MCP servers, subagents, scheduling, messaging and other tools no
 Claude tool maps to run in Auto and Bypass. An MCP call (`call_mcp_tool`) is matched
@@ -76,7 +77,8 @@ workers.
 Every run selects its native workspace explicitly with `--add-dir`; subprocess
 cwd alone does not select it. Every Claude mode except Plan uses the native CLI,
 while the hook enforces explicit Claude restrictions. Plan
-also passes `--mode plan`, which only steers agy's model: with permissions
+also sends the turn as `/plan <message>`, agy's own plan command for that one prompt,
+which only steers agy's model: with permissions
 skipped it still runs shell and write tools. The hook therefore allows only
 native read, search, and web lookup tools in Plan and denies every other tool,
 including ones newer agy releases add. Compaction turns allow no tools. Any
@@ -86,6 +88,24 @@ with a one-line notice; see [permissions](permissions.md).
 The hook command uses a POSIX shell guard on Linux, macOS, and other Unix hosts.
 Windows invokes Node directly because a shell is not assumed. Native config does
 not grant permission to a run.
+
+## One agy per conversation
+
+agy runs in its stream-json input mode (`--input-format stream-json`), started the first
+time a conversation (the `/model` session or a worker) uses Gemini and kept running. Each
+Claude turn is one line on its input, so agy's slash commands such as `/plan` and
+`/compact` can be sent on any turn; a resumed `agy -p --conversation` expands them only on
+a conversation's first prompt (agy 1.5.22). Claude's `/compact` still runs Claude's own
+summary turn with tools off; it does not yet run agy's `/compact`. agy announces itself (`init`) once per process.
+
+The gateway replaces a running agy with one that resumes the same conversation
+(`--conversation`) when the model, effort, custom agent or folder changes, after a
+stopped turn or one agy reports as failed, and when it reopens one it closed after 10 idle minutes. agy has
+no message that cancels a turn, so Esc stops that agy (on Windows a forced stop of its
+process tree, which took about 12 seconds in the lab); a replacement waits for it to exit,
+at most 20 seconds. The hook also honours an older Multi's per-run environment variables,
+so a session still running an earlier release keeps its rules. Every agy closes with its session's gateway. The prompt cache is held on Google's
+side, so a replacement keeps it.
 
 ## Claude subagents from a Gemini session
 
@@ -101,7 +121,9 @@ Claude.
 Nothing is installed in `agy` beyond one entry: every session adds an MCP server named
 `claude_code` to `~/.gemini/config/mcp_config.json`, next to your own servers, which
 starts a small relay from this plugin. The relay offers the tool only inside a run Multi
-started; in `agy` used on its own it offers nothing. `/multi-core:uninstall` removes the
+started; in `agy` used on its own it offers nothing. agy starts the relay once and keeps it while it
+stays open; before each turn the gateway names that turn's run in a file the relay reads
+(`MULTI_TOOLS_RUN_FILE`). `/multi-core:uninstall` removes the
 entry. Only `Agent` is offered. Antigravity workers get no Agent tool, as Claude's own
 subagents get none.
 

@@ -17,7 +17,18 @@ Multi starts with plain `claude`: install the plugins, run `/reload-plugins`, an
   `~/.gemini/config/mcp_config.json`, which offers the tool only inside a Multi run and
   which `/multi-core:uninstall` removes. Only `Agent` is offered, and only Antigravity is
   wired.
-
+- **Antigravity stays open between turns.** Each conversation (the `/model` session or a
+  Gemini worker) now keeps one `agy` running in its streaming input mode instead of
+  starting `agy -p` for every turn, so agy's own slash commands, such as `/plan`, work on
+  any turn. (Claude's `/compact` still summarizes as before; running agy's own `/compact`
+  is the next step.)
+  It restarts on the same conversation only when the model, effort, custom agent or
+  folder changes, after Esc or a failure, and after 10 idle minutes; it closes with the
+  session. Permission mode changes, Plan included, need no restart: the agy hook reads
+  each turn's rules from a file the gateway rewrites. Plan turns use agy's `/plan`
+  command instead of `--mode plan`. A turn agy reports as failed also restarts it, and its
+  tokens are no longer charged to the next turn. The Agent tool bridge follows each turn
+  through a file too, so the relay agy started once serves every run.
 - **No launcher.** Every Claude Code session, in the terminal, the desktop app or the
   background, starts its own gateway when it starts (or when `/reload-plugins` loads the
   plugin), as desktop sessions already did, and the gateway ends with the session. There

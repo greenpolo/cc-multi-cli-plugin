@@ -2,7 +2,14 @@
 // For providers whose own CLI or SDK runs the tools: the shared harness runtime.
 
 export type { OfferedTools } from '../gateway/claude-tools/offer.ts';
-export { OFFERED_TOOLS, TOOL_SERVER, toolRelayCommand } from '../gateway/claude-tools/offer.ts';
+export {
+  OFFERED_TOOLS,
+  TOOL_SERVER,
+  TOOLS_RUN,
+  TOOLS_RUN_FILE,
+  TOOLS_URL,
+  toolRelayCommand,
+} from '../gateway/claude-tools/offer.ts';
 export type { CliTurn } from '../gateway/harness/cli.ts';
 export { boundedWait, CliHarness, digest, harnessFailure } from '../gateway/harness/cli.ts';
 export { archiveHarnessReply, commitHarnessResponse } from '../gateway/harness/completion.ts';

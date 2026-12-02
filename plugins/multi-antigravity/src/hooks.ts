@@ -60,7 +60,7 @@ function antigravityHookDefinition(platform: NodeJS.Platform = process.platform)
             command:
               platform === 'win32'
                 ? command
-                : `if [ "\${MULTI_ANTIGRAVITY_DENY+x}" = x ]; then ${command}; fi`,
+                : `if [ -n "\${MULTI_ANTIGRAVITY_POLICY+x}\${MULTI_ANTIGRAVITY_DENY+x}" ]; then ${command}; fi`,
             timeout: 10,
           },
         ],
