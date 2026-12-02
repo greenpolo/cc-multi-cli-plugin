@@ -359,16 +359,27 @@ function compactRoute(
   if (route !== '/multi/mod/compact/authorize') {
     throw new Error('Unknown compaction route');
   }
-  // The summary turn runs without native tools. Multi prepares no summary of its own.
-  authorizeBoundary(modes, session, agent);
+  // The summary turn runs without native tools. Multi prepares no summary of its own. Only a
+  // compaction the user asked for also compacts the CLI's own context.
+  authorizeBoundary(modes, session, agent, userCompaction(value));
   return reply(res, { allow: true });
 }
 
-function authorizeBoundary(modes: PermissionModes, session: string, agent?: string) {
+function authorizeBoundary(
+  modes: PermissionModes,
+  session: string,
+  agent: string | undefined,
+  native: boolean,
+) {
   if (agent) {
     modes.resolve(session, agent);
-    modes.authorizeModCompaction(session, agent);
+    modes.authorizeModCompaction(session, agent, native);
     return;
   }
-  modes.authorizeRestoredModCompaction(session);
+  modes.authorizeRestoredModCompaction(session, native);
+}
+
+/** Whether the user asked for this compaction (`/compact`), not Claude's automatic one. */
+function userCompaction(value: Record<string, unknown>): boolean {
+  return value.trigger === 'manual';
 }

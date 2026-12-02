@@ -47,6 +47,8 @@ export const register = (on: Parameters<Register>[0], _options: Parameters<Regis
         sessionId,
         agentId: event.agentId,
         generation: mode.generation,
+        // Only a /compact the user typed also compacts the CLI's own context.
+        trigger: event.trigger,
       });
     }
     return next(event);

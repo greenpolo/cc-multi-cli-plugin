@@ -329,8 +329,10 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
           'Antigravity native run',
         );
         failed = outcome.result.status !== 'SUCCESS';
-        if (context.compaction !== undefined) {
-          outcome = await this.compactNatively(agy, runPolicy, signal, outcome);
+        if (context.nativeCompaction) {
+          outcome = await this.compactNatively(agy, runPolicy, signal, outcome, {
+            instructions: compactInstructions(body),
+          });
         }
       } finally {
         this.processes.release(agy, { failed });
@@ -453,8 +455,10 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
   }
 
   /**
-   * Claude's summary is written; agy then compacts its own context with its own `/compact`,
-   * so both sides shrink, each its own way. A failed /compact never fails Claude's.
+   * On a `/compact` the user typed: Claude's summary is written, then agy compacts its own
+   * context with its own `/compact` and the user's instructions, so both sides shrink, each
+   * its own way. Claude's automatic compaction never runs it: it fires on Claude's timing,
+   * when agy's prompt cache may be cold. A failed /compact never fails Claude's.
    *
    * agy's own `/compact` on the conversation, as its own turn with no tools. Its usage is
    * the conversation's new total, so the turn reports what both calls consumed.
@@ -464,6 +468,7 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
     runPolicy: ReturnType<typeof policyForRun>,
     signal: AbortSignal,
     summary: AntigravityRunResult,
+    { instructions }: { instructions: string },
   ): Promise<AntigravityRunResult> {
     if (summary.result.status !== 'SUCCESS') {
       return summary;
@@ -471,7 +476,7 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
     try {
       const compacted = await settleOrAbort(
         agy.run({
-          text: '/compact',
+          text: instructions ? `/compact ${instructions}` : '/compact',
           policy: {
             denied: runPolicy.nativeDenied,
             allowed: runPolicy.nativeAllowed,
@@ -552,6 +557,28 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
     }
     observeAntigravityStep(update, actions, () => `tool-${++this.unindexedSteps}`);
   }
+}
+
+/**
+ * The instructions the user typed after `/compact`, which Claude Code puts at the end of its
+ * summary request under "Additional Instructions:". agy's own `/compact` takes them too.
+ */
+function compactInstructions(body: MessagesRequest): string {
+  const last = body.messages?.at(-1);
+  const content = last?.role === 'user' ? last.content : undefined;
+  const text =
+    typeof content === 'string'
+      ? content
+      : (content ?? [])
+          .map((block) => (block.type === 'text' ? (block.text ?? '') : ''))
+          .join('\n');
+  const marker = text.lastIndexOf('Additional Instructions:');
+  if (marker === -1) {
+    return '';
+  }
+  const rest = text.slice(marker + 'Additional Instructions:'.length);
+  const end = rest.search(/\n\s*\n(?:For this reply only|Keep this part)/);
+  return (end === -1 ? rest : rest.slice(0, end)).trim().slice(0, 4000);
 }
 
 function appendDiagnostics(response: HarnessResponse, result: AntigravityResult, stderr: string) {

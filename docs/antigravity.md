@@ -95,9 +95,12 @@ agy runs in its stream-json input mode (`--input-format stream-json`), started t
 time a conversation (the `/model` session or a worker) uses Gemini and kept running. Each
 Claude turn is one line on its input, so agy's slash commands such as `/plan` and
 `/compact` can be sent on any turn; a resumed `agy -p --conversation` expands them only on
-a conversation's first prompt (agy 1.5.22). Claude's `/compact` runs Claude's own
-summary turn with tools off, then agy's own `/compact` on the same agy, so both contexts
-shrink, each its own way; a failed `/compact` never fails Claude's compaction. agy
+a conversation's first prompt (agy 1.5.22). A `/compact` the user types runs Claude's own
+summary turn with tools off, then agy's own `/compact` (with the user's instructions) on
+the same agy, so both contexts shrink, each its own way; a failed `/compact` never fails
+Claude's compaction. Claude's automatic compaction runs only Claude's summary turn: it
+fires on Claude's timing, when Gemini's prompt cache may long be cold, so a native
+compaction then would be paid at full price. agy
 announces itself (`init`) once per process.
 
 ## Plan mode

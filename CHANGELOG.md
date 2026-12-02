@@ -23,9 +23,11 @@ Multi starts with plain `claude`: install the plugins, run `/reload-plugins`, an
   plan menu (Ctrl+G edits it): approving switches the mode and Gemini builds from its
   plan; "keep planning" sends your feedback back to it. Before, agy could not save its
   plan in Plan and Claude's menu never appeared.
-- **`/compact` compacts Gemini too.** After Claude's summary, agy runs its own `/compact`
-  on the conversation, so Gemini's context shrinks as Claude's does. Before, only
-  Claude's history was summarized.
+- **`/compact` compacts Gemini too.** When you type `/compact`, after Claude's summary agy
+  runs its own `/compact` (with your instructions) on the conversation, so Gemini's context
+  shrinks as Claude's does. Claude's automatic compaction does not: it fires on Claude's
+  timing, when Gemini's prompt cache may be cold. Before, only Claude's history was
+  summarized.
 - **No launcher.** Every Claude Code session, in the terminal, the desktop app or the
   background, starts its own gateway when it starts (or when `/reload-plugins` loads the
   plugin), as desktop sessions already did, and the gateway ends with the session. There
