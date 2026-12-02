@@ -53,9 +53,9 @@ installed with `/multi-core:login <provider>`:
 | --- | --- | --- |
 | `multi-openai` | `/multi-core:login openai` | [ChatGPT models through Codex](docs/openai.md) |
 | `multi-cursor` | `/multi-core:login cursor` | [Official Cursor SDK models and workers](docs/cursor.md) |
-| `multi-zen` | `/multi-core:login zen` | [OpenCode Zen models with an API key](docs/zen.md) |
-| `multi-antigravity` | `/multi-core:login antigravity` | [Antigravity models and workers through `agy`](docs/antigravity.md) |
-| `multi-grok` | `/multi-core:login grok` | [Grok models and workers through Grok Build](docs/grok.md) |
+| `multi-zen` | `opencode auth login` (OpenCode Zen) or `OPENCODE_API_KEY` | [OpenCode Zen models with an API key](docs/zen.md) |
+| `multi-antigravity` | `agy`'s own sign-in | [Antigravity models and workers through `agy`](docs/antigravity.md) |
+| `multi-grok` | `grok login` | [Grok models and workers through Grok Build](docs/grok.md) |
 
 Remote Control stays on when you are signed in to claude.ai. Claude reads the certificate
 that allows it only when a session starts, so the first session after installing runs

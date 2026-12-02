@@ -5,6 +5,7 @@
 // that started it is gone, or when it is killed.
 
 import { loadProviders } from './gateway/providers/adapter.ts';
+import type { ProviderManifest } from './gateway/providers/provider.ts';
 import {
   recordNode,
   retireLauncher,
@@ -17,7 +18,11 @@ import { pluginInventoryOrEmpty } from './launch/claude.ts';
 import { frontDoorWanted } from './launch/front-door.ts';
 import { frontDoorFor, type OpenGateway, openGateway } from './launch/gateway.ts';
 import { handshake, savedModels } from './launch/handshake.ts';
-import { type CallerSettings, connectProviders } from './launch/providers.ts';
+import {
+  type CallerSettings,
+  connectProviders,
+  providersWithoutModels,
+} from './launch/providers.ts';
 
 const PARENT_CHECK_MS = 2000;
 
@@ -85,6 +90,7 @@ async function main() {
       })
     : false;
   const providers = await loaded.then((all) => connectProviders(all, caller));
+  const missing = providersWithoutModels(await loaded, providers);
   // The front door serves only a certificate this Claude read at its own start.
   const trusted = frontDoor ? await trustedCertificate(trustedAtStart) : undefined;
   let gateway: OpenGateway | undefined;
@@ -107,18 +113,30 @@ async function main() {
   } catch (error) {
     process.stderr.write(`Multi: /model rows not updated: ${String(error)}\n`);
   }
-  const notice = noticeOf(retired, frontDoor && !gateway.frontDoor, installedNow);
+  const notice = noticeOf(retired, frontDoor && !gateway.frontDoor, installedNow, missing);
   process.stdout.write(`${JSON.stringify(handshake(gateway, notice))}\n`);
   watchParent(process.ppid, stop);
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);
 }
 
-function noticeOf(retired: boolean, untrusted: boolean, installedNow: boolean) {
+/** One line for the session's start; what needs the user comes first. */
+function noticeOf(
+  retired: boolean,
+  untrusted: boolean,
+  installedNow: boolean,
+  missing: readonly ProviderManifest[],
+) {
+  const named = missing.map(({ label, signIn }) => (signIn ? `${label} (${signIn})` : label));
+  const parts = named.length
+    ? [`Multi has no models from ${named.join(', ')}; start a new session after.`]
+    : [];
   if (untrusted) {
-    return installedNow ? INSTALLED : UNTRUSTED;
+    parts.push(installedNow ? INSTALLED : UNTRUSTED);
+  } else if (retired) {
+    parts.push(RETIRED);
   }
-  return retired ? RETIRED : undefined;
+  return parts.length ? parts.join(' ') : undefined;
 }
 
 /** No gateway outlives the Claude Code that started it, however that one ended. */

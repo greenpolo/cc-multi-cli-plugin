@@ -19,7 +19,7 @@ const zenAuthHelp = ' Check the Zen API key.';
 
 const zenKeyExpired =
   'Your OpenCode Zen API key has expired. Create a new key at https://opencode.ai/auth, ' +
-  'run /multi-core:login zen --replace, and start a new session.';
+  'save it with opencode auth login (OpenCode Zen) or OPENCODE_API_KEY, and start a new session.';
 
 /** Zen names an expired key in its error body; the generic HTTP status hides that. */
 function explainZenFailure(_status: number, body: string): string | undefined {

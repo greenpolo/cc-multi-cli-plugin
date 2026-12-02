@@ -5,7 +5,7 @@
   "order": 20,
   "runs": "native Cursor agent",
   "endpoint": "@cursor/sdk",
-  "unavailable": "Cursor SDK is not signed in. Run the launcher with --cursor-login first.",
+  "signIn": "run /multi-core:login cursor",
   "usage": {
     "name": "Cursor",
     "url": "https://cursor.com/dashboard?tab=usage",

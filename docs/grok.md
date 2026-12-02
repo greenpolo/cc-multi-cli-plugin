@@ -4,14 +4,9 @@ Run the official Grok Build CLI (`grok`) as a native coding worker inside Claude
 
 ## Setup
 
-Install the plugin as described in [docs/installation.md](installation.md), then
-sign in with the official flow:
-
-```text
-/multi-core:login grok
-```
-
-The equivalent is `grok login` in your own terminal, then `/reload-plugins`.
+Install the plugin as described in [docs/installation.md](installation.md), then run
+`grok login` in your own terminal and start a new session; Multi finds `grok` on your
+`PATH`. A session whose `grok` is missing or signed out says so when it starts.
 `/multi-core:login --grok-models` prints the catalog. The gateway uses the CLI's own account
 credential for inference. Multi's usage reader loads the native auth file to
 check key and refresh-token presence and access-token expiry, but does not use

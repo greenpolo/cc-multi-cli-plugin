@@ -4,7 +4,7 @@
   "kind": "direct",
   "order": 50,
   "runs": "Claude Code's tools",
-  "unavailable": "Zen is not configured. Set OPENCODE_API_KEY or connect OpenCode Zen.",
+  "signIn": "run opencode auth login for OpenCode Zen, or set OPENCODE_API_KEY",
   "usage": {
     "name": "OpenCode Zen",
     "url": "https://opencode.ai/zen",
