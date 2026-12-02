@@ -31,7 +31,7 @@ interface TraceEvent {
 // `<provider> <model>`: OpenAI with an OpenAI model, or Cursor with a Cursor id. The worker is
 // Claude Code's general-purpose agent type on that model.
 const worker = process.argv[2] ?? 'OpenAI';
-const workerModel = process.argv[3] ?? (worker === 'Cursor' ? 'composer-2.5' : 'gpt-6-astra');
+const workerModel = process.argv[3] ?? (worker === 'Cursor' ? 'composer-2.5' : 'gpt-6.2-astra');
 const parent = process.argv[4] ?? 'sonnet';
 const cursor =
   worker === 'Cursor'

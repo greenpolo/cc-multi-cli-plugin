@@ -23,44 +23,31 @@ and does not read provider tokens or call Antigravity model endpoints.
 
 ## Models
 
-The picker reads the models advertised by `agy`.
+The picker reads the models advertised by `agy`. By default it lists one row per
+model (for example Gemini 4 Neon, Carbon and Hydrogen, Claude Opus 5.5 and Sonnet 5.5);
+agy's Orchestrator presets appear with the full catalog (`/multi-core:setup all`).
 
 | Picker entry | Route |
 | --- | --- |
 | Advertised base family | `multi/antigravity/<base>` |
-| Advertised `-low`, `-medium`, or `-high` variant | `multi/antigravity/<id>` |
+| Advertised `-low`, `-medium`, `-high`, or `-xhigh` variant | `multi/antigravity/<id>` |
 | Unsuffixed advertised model | `multi/antigravity/<id>` |
 
 Suffix variants group behind a base row when no independent base model exists.
-An advertised `-xhigh` variant keeps its own row and always runs at that effort,
-because Claude Code's `/effort` offers these rows only low, medium and high.
-The default variant order is medium, high, then low. `/effort` accepts only an
-advertised low, medium, or high variant. Unknown models and unavailable effort
-variants fail explicitly.
+Claude's effort picks the variant: low, medium and high take theirs, and xhigh or max
+take `-xhigh` where agy advertises it, else `-high`.
+The default variant order is medium, high, then low. Unknown models fail explicitly.
 
 Workers: any agent type runs on a row above when the Agent call passes
-`model: <id>` (for example `model: gemini-4-argon`), except an id that only adds an
+`model: <id>` (for example `model: gemini-4-neon`), except an id that only adds an
 effort suffix to another listed row (`<base>-high` beside `<base>`). Effort is never
 part of the model name: the worker runs at the Agent call's `effort`, else the
 session's, and Antigravity picks its advertised low/medium/high variant from it.
 
 ### Context window
 
-Gemini picker rows carry a `[1m]` tag on the model ID, so Claude sizes the
-session to the million input tokens Gemini accepts; an `Antigravity`
-worker resolved to one of these rows keeps the tag on its spawned model. The
-tag is Claude-side display metadata: `agy` never sees it, both spellings select
-the same native model, and `/effort` still offers only the advertised low,
-medium, and high variants.
-
-Other advertised models keep Claude's 200K default, because their window is smaller
-or unestablished: GPT-OSS 120B accepts 131,072 tokens, and the Claude models served
-here carry no 1M entitlement. `agy models` reports no capacity metadata, so the
-eligible families are listed in `multi-antigravity/src/models.ts` rather than discovered. Set
-`MULTI_DISABLE_1M_CONTEXT=1` to leave every row untagged.
-
-Claude's window governs when the session compacts. It is separate from the native
-`agy` conversation, which keeps its own state and its own limits.
+Antigravity rows use Claude's 200K default window. Claude Code 2.1.334 hides a custom
+`/model` row whose ID carries a `[1m]` tag, so Gemini rows no longer carry one.
 
 ## Execution and permissions
 
