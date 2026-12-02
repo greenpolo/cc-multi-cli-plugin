@@ -474,6 +474,7 @@ export class StepRun {
       // and a context count between steps could start a compaction mid-run.
       usage: result ? structuredClone(result.usage) : zeroUsage(),
       ...(result?.multi_usage ? { multi_usage: structuredClone(result.multi_usage) } : {}),
+      ...(result?.multi_plan ? { multi_plan: result.multi_plan } : {}),
     };
   }
 

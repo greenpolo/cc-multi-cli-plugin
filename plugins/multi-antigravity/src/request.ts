@@ -12,6 +12,27 @@ const PREAMBLE =
   'denied actions. Previously recorded actions are complete; do not repeat them.';
 
 /**
+ * A Plan turn is agy's own `/plan`: it explores, may ask, and writes its implementation plan
+ * for the user to approve, so the preamble asks for no change or verification.
+ */
+const PLAN_PREAMBLE =
+  'You are the Antigravity coding agent displayed inside Claude Code. The user reviews ' +
+  'your implementation plan in Claude Code before any change is made. Previously recorded ' +
+  'actions are complete; do not repeat them.';
+
+const AGENT_PLAN_PREAMBLE =
+  'The user reviews your implementation plan before any change is made. Previously ' +
+  'recorded actions are complete; do not repeat them.';
+
+/**
+ * Claude's plan-mode reminder tells Claude to write its own plan file and call
+ * ExitPlanMode, neither of which agy has; agy's `/plan` takes its place, and the gateway
+ * delivers agy's plan to Claude's approval itself.
+ */
+const CLAUDE_PLAN_REMINDER =
+  /<system-reminder>(?:(?!<\/system-reminder>)[\s\S])*?Plan mode (?:is |still )?active[\s\S]*?<\/system-reminder>/g;
+
+/**
  * A custom agent's body is agy's system prompt for the run and says who the agent is, so
  * the identity line is left out; Claude Code sends a custom agent nothing in its place.
  */
@@ -33,16 +54,30 @@ export function antigravityHistoryHash(messages: MessagesRequest['messages']): s
 export function prepareAntigravityRequest(
   body: MessagesRequest,
   model = body.model ?? '',
-  { customAgent = false, tools }: { customAgent?: boolean; tools?: OfferedTools } = {},
+  {
+    customAgent = false,
+    plan = false,
+    tools,
+  }: { customAgent?: boolean; plan?: boolean; tools?: OfferedTools } = {},
 ) {
   // Claude's tool, skill, MCP and agent catalogues name capabilities agy cannot call. The
   // agent types stay when agy is offered Claude Code's Agent tool, which chooses among them.
   const prepared = prepareNativePrompt(body, {
     provider: 'Antigravity',
-    preamble: [customAgent ? AGENT_PREAMBLE : PREAMBLE, relayNote(tools)].filter(Boolean).join(' '),
+    preamble: [preamble(customAgent, plan), relayNote(tools)].filter(Boolean).join(' '),
     stripCatalogues: true,
     keepAgentTypes: tools?.names.includes('Agent') ?? false,
     dropEmptyTurns: true,
   });
+  if (plan) {
+    prepared.prompt = prepared.prompt.replace(CLAUDE_PLAN_REMINDER, '');
+  }
   return { ...prepared, model };
+}
+
+function preamble(customAgent: boolean, plan: boolean): string {
+  if (plan) {
+    return customAgent ? AGENT_PLAN_PREAMBLE : PLAN_PREAMBLE;
+  }
+  return customAgent ? AGENT_PREAMBLE : PREAMBLE;
 }

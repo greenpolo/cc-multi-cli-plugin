@@ -124,6 +124,11 @@ export interface MessagesResponse {
     model?: string;
     effort?: string;
   };
+  /**
+   * A native run that ended in Plan with a plan for the user to approve: the gateway
+   * delivers it through Claude Code's own `ExitPlanMode` (`harness/plan-approval.ts`).
+   */
+  multi_plan?: string;
 }
 
 type BlockDelta =

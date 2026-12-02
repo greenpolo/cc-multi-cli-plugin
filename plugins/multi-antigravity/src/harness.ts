@@ -1,3 +1,4 @@
+import { readFile, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -33,8 +34,13 @@ import {
 } from '../../multi-core/src/kit/harness.ts';
 import { isRecord, settleOrAbort } from '../../multi-core/src/kit/util.ts';
 import { antigravityAgentsDirectory, ensureAntigravityAgent } from './agents.ts';
-import type { AntigravityResult, AntigravityStreamEvent, AntigravityUsage } from './cli.ts';
-import { antigravitySettingsFile } from './hooks.ts';
+import type {
+  AntigravityResult,
+  AntigravityRunResult,
+  AntigravityStreamEvent,
+  AntigravityUsage,
+} from './cli.ts';
+import { antigravityBrainDirectory, antigravitySettingsFile } from './hooks.ts';
 import type { AntigravityModel } from './models.ts';
 import { selectAntigravityModel } from './models.ts';
 import { type AntigravityPolicy, antigravityCompactionDenyList } from './permissions.ts';
@@ -44,7 +50,12 @@ import {
   observeAntigravityStep,
 } from './progress.ts';
 import { antigravityHistoryHash, prepareAntigravityRequest } from './request.ts';
-import { AntigravityProcesses, type AntigravityProcessSpec } from './stream.ts';
+import {
+  type AntigravityProcess,
+  AntigravityProcesses,
+  type AntigravityProcessSpec,
+  type AntigravityTurnPolicy,
+} from './stream.ts';
 import { isRelayStep, relayGrants } from './tool-relay.ts';
 
 export type CheckAntigravityPermissions = (
@@ -145,6 +156,7 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
   private readonly observeTurn: ObserveAntigravityTurn | undefined;
   private readonly checkPermissions: CheckAntigravityPermissions;
   private readonly agentsDirectory: string;
+  private readonly brainDirectory: string;
   private unindexedSteps = 0;
 
   constructor(
@@ -159,6 +171,7 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
       observeTurn,
       platform = process.platform,
       agentsDirectory = antigravityAgentsDirectory({ platform }),
+      brainDirectory = antigravityBrainDirectory({ platform }),
     }: {
       cwd?: string;
       stateDirectory?: string;
@@ -167,6 +180,7 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
       observeTurn?: ObserveAntigravityTurn;
       platform?: NodeJS.Platform;
       agentsDirectory?: string;
+      brainDirectory?: string;
     } = {},
   ) {
     super({
@@ -192,6 +206,7 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
     });
     this.checkPermissions = checkPermissions ?? missingPermissions;
     this.agentsDirectory = agentsDirectory;
+    this.brainDirectory = brainDirectory;
   }
 
   protected selection(body: MessagesRequest) {
@@ -259,8 +274,13 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
     const signal = exchange.controller.signal;
     let initConversationId: string | undefined;
     try {
+      const policy = await this.checkPermissions(cwd, context);
+      // agy's own plan mode, on this turn only; Multi's hook keeps it read-only. A
+      // compaction summary is not a plan, whatever mode the session is in.
+      const plan = policy.plan && context.compaction === undefined;
       const prepared = prepareAntigravityRequest({ ...body, messages }, model.id, {
         ...customAgent(context),
+        plan,
         tools: turn.tools,
       });
       // A custom Claude agent's body replaces agy's own system prompt, as it replaces Claude's.
@@ -271,7 +291,6 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
       if (session.saved.interrupted) {
         prepared.prompt = `${interruptedNotice(TAG)}\n\n${prepared.prompt}`;
       }
-      const policy = await this.checkPermissions(cwd, context);
       const runPolicy = policyForRun(policy, context, turn.tools);
       const { notice } = runPolicy;
       const response = new HarnessResponse(body.model ?? model.model, prepared.inputTokens, emit);
@@ -303,20 +322,13 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
       const spec = processSpec(cwd, model, agent, session.saved.conversationId, turn.tools);
       const watch = this.observeTurn?.(spec);
       const agy = await this.processes.acquire(turn.identity, spec, signal, toolRun);
-      const plan = policy.plan && context.compaction === undefined;
+      const started = Date.now();
       let outcome: Awaited<ReturnType<typeof agy.run>>;
       let failed = true;
       try {
         outcome = await settleOrAbort(
           agy.run({
-            // agy's own plan mode, on this turn only; Multi's hook keeps it read-only. A
-            // compaction summary is not a plan, whatever mode the session is in.
-            text: plan ? `/plan ${prepared.prompt}` : prepared.prompt,
-            policy: {
-              denied: runPolicy.nativeDenied,
-              allowed: runPolicy.nativeAllowed,
-              readShell: runPolicy.nativeReadShell,
-            },
+            ...this.turnInput(prepared.prompt, runPolicy, plan),
             signal,
             toolRun,
             onEvent: (event) => {
@@ -348,6 +360,11 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
           'Antigravity native run',
         );
         failed = outcome.result.status !== 'SUCCESS';
+        if (context.nativeCompaction) {
+          outcome = await this.compactNatively(agy, runPolicy, signal, outcome, {
+            instructions: compactInstructions(body),
+          });
+        }
       } finally {
         this.processes.release(agy, { failed });
         // The save the turn's start fired settles before any other save of this session.
@@ -355,6 +372,7 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
       }
       const result = outcome.result;
       appendDiagnostics(response, result, outcome.stderr);
+      await this.offerPlan(response, plan, result, started);
       if (result.status !== 'SUCCESS') {
         await this.recordFailure(session, result, {
           started: initConversationId !== undefined || streamed.length > 0 || calls.count > 0,
@@ -433,6 +451,112 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
     });
   }
 
+  /** What agy is sent for the turn: on a Plan turn, its own `/plan`. */
+  private turnInput(
+    prompt: string,
+    runPolicy: ReturnType<typeof policyForRun>,
+    plan: boolean,
+  ): { text: string; policy: AntigravityTurnPolicy } {
+    return {
+      text: plan ? `/plan ${prompt}` : prompt,
+      policy: {
+        denied: runPolicy.nativeDenied,
+        allowed: runPolicy.nativeAllowed,
+        readShell: runPolicy.nativeReadShell,
+        // agy writes its implementation plan into its own artifact folder.
+        planWrites: plan ? this.brainDirectory : null,
+      },
+    };
+  }
+
+  /** A Plan turn that wrote agy's implementation plan offers it for Claude's approval. */
+  private async offerPlan(
+    response: HarnessResponse,
+    plan: boolean,
+    result: AntigravityResult,
+    started: number,
+  ) {
+    if (!plan || result.status !== 'SUCCESS') {
+      return;
+    }
+    const written = await this.planWritten(result.conversation_id, started);
+    if (written) {
+      response.planForApproval(written);
+    }
+  }
+
+  /**
+   * On a `/compact` the user typed: Claude's summary is written, then agy compacts its own
+   * context with its own `/compact` and the user's instructions, so both sides shrink, each
+   * its own way. Claude's automatic compaction never runs it: it fires on Claude's timing,
+   * when agy's prompt cache may be cold. A failed /compact never fails Claude's.
+   *
+   * agy's own `/compact` on the conversation, as its own turn with no tools. Its usage is
+   * the conversation's new total, so the turn reports what both calls consumed.
+   */
+  private async compactNatively(
+    agy: AntigravityProcess,
+    runPolicy: ReturnType<typeof policyForRun>,
+    signal: AbortSignal,
+    summary: AntigravityRunResult,
+    { instructions }: { instructions: string },
+  ): Promise<AntigravityRunResult> {
+    if (summary.result.status !== 'SUCCESS') {
+      return summary;
+    }
+    try {
+      const compacted = await settleOrAbort(
+        agy.run({
+          text: instructions ? `/compact ${instructions}` : '/compact',
+          policy: {
+            denied: runPolicy.nativeDenied,
+            allowed: runPolicy.nativeAllowed,
+            readShell: runPolicy.nativeReadShell,
+          },
+          signal,
+          onEvent: () => {
+            // The checkpoint carries no text for Claude; its summary stays in agy.
+          },
+        }),
+        signal,
+        'Antigravity native compaction',
+      );
+      if (compacted.result.status !== 'SUCCESS') {
+        return summary;
+      }
+      return {
+        ...summary,
+        result: { ...summary.result, usage: compacted.result.usage ?? summary.result.usage },
+      };
+    } catch (error) {
+      if (signal.aborted) {
+        throw error;
+      }
+      return summary;
+    }
+  }
+
+  /** agy's implementation plan for this conversation, when this turn wrote it. */
+  private async planWritten(
+    conversationId: string | undefined,
+    since: number,
+  ): Promise<string | undefined> {
+    if (!conversationId || !/^[\w-]+$/.test(conversationId)) {
+      return undefined;
+    }
+    const file = path.join(this.brainDirectory, conversationId, 'implementation_plan.md');
+    try {
+      // A coarse file clock can stamp a write just before the turn's own start.
+      if ((await stat(file)).mtimeMs < since - 2000) {
+        return undefined;
+      }
+      const plan = (await readFile(file, 'utf8')).trim();
+      return plan || undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   async close() {
     await super.close();
     await this.processes.closeAll();
@@ -467,6 +591,28 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
     }
     observeAntigravityStep(update, actions, () => `tool-${++this.unindexedSteps}`);
   }
+}
+
+/**
+ * The instructions the user typed after `/compact`, which Claude Code puts at the end of its
+ * summary request under "Additional Instructions:". agy's own `/compact` takes them too.
+ */
+function compactInstructions(body: MessagesRequest): string {
+  const last = body.messages?.at(-1);
+  const content = last?.role === 'user' ? last.content : undefined;
+  const text =
+    typeof content === 'string'
+      ? content
+      : (content ?? [])
+          .map((block) => (block.type === 'text' ? (block.text ?? '') : ''))
+          .join('\n');
+  const marker = text.lastIndexOf('Additional Instructions:');
+  if (marker === -1) {
+    return '';
+  }
+  const rest = text.slice(marker + 'Additional Instructions:'.length);
+  const end = rest.search(/\n\s*\n(?:For this reply only|Keep this part)/);
+  return (end === -1 ? rest : rest.slice(0, end)).trim().slice(0, 4000);
 }
 
 function appendDiagnostics(response: HarnessResponse, result: AntigravityResult, stderr: string) {

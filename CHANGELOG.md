@@ -20,8 +20,7 @@ Multi starts with plain `claude`: install the plugins, run `/reload-plugins`, an
 - **Antigravity stays open between turns.** Each conversation (the `/model` session or a
   Gemini worker) now keeps one `agy` running in its streaming input mode instead of
   starting `agy -p` for every turn, so agy's own slash commands, such as `/plan`, work on
-  any turn. (Claude's `/compact` still summarizes as before; running agy's own `/compact`
-  is the next step.)
+  any turn.
   It restarts on the same conversation only when the model, effort, custom agent or
   folder changes, after Esc or a failure, and after 10 idle minutes; it closes with the
   session. Permission mode changes, Plan included, need no restart: the agy hook reads
@@ -29,6 +28,16 @@ Multi starts with plain `claude`: install the plugins, run `/reload-plugins`, an
   command instead of `--mode plan`. A turn agy reports as failed also restarts it, and its
   tokens are no longer charged to the next turn. The Agent tool bridge follows each turn
   through a file too, so the relay agy started once serves every run.
+- **Plan mode with Gemini, the native way on both sides.** In Plan, Gemini plans with
+  agy's own `/plan` and writes its implementation plan, and you approve it in Claude's own
+  plan menu (Ctrl+G edits it): approving switches the mode and Gemini builds from its
+  plan; "keep planning" sends your feedback back to it. Before, agy could not save its
+  plan in Plan and Claude's menu never appeared.
+- **`/compact` compacts Gemini too.** When you type `/compact`, after Claude's summary agy
+  runs its own `/compact` (with your instructions) on the conversation, so Gemini's context
+  shrinks as Claude's does. Claude's automatic compaction does not: it fires on Claude's
+  timing, when Gemini's prompt cache may be cold. Before, only Claude's history was
+  summarized.
 - **No launcher.** Every Claude Code session, in the terminal, the desktop app or the
   background, starts its own gateway when it starts (or when `/reload-plugins` loads the
   plugin), as desktop sessions already did, and the gateway ends with the session. There

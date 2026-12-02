@@ -95,8 +95,28 @@ agy runs in its stream-json input mode (`--input-format stream-json`), started t
 time a conversation (the `/model` session or a worker) uses Gemini and kept running. Each
 Claude turn is one line on its input, so agy's slash commands such as `/plan` and
 `/compact` can be sent on any turn; a resumed `agy -p --conversation` expands them only on
-a conversation's first prompt (agy 1.5.22). Claude's `/compact` still runs Claude's own
-summary turn with tools off; it does not yet run agy's `/compact`. agy announces itself (`init`) once per process.
+a conversation's first prompt (agy 1.5.22). A `/compact` the user types runs Claude's own
+summary turn with tools off, then agy's own `/compact` (with the user's instructions) on
+the same agy, so both contexts shrink, each its own way; a failed `/compact` never fails
+Claude's compaction. Claude's automatic compaction runs only Claude's summary turn: it
+fires on Claude's timing, when Gemini's prompt cache may long be cold, so a native
+compaction then would be paid at full price. agy
+announces itself (`init`) once per process.
+
+## Plan mode
+
+A Plan turn is agy's own `/plan`: Gemini explores read-only, may ask, and writes its
+implementation plan into its own artifact folder
+(`~/.gemini/antigravity-cli/brain/<conversation>/implementation_plan.md`), the one write
+Plan admits there, as Claude's Plan admits its plan file. Claude's plan-mode reminder is
+left out of that prompt, since it asks for Claude's plan file and `ExitPlanMode`, which agy
+lacks. When the turn wrote a plan and Claude Code offers `ExitPlanMode`, the gateway copies
+the plan into the session's Claude plan file and closes the reply with Claude's own
+`ExitPlanMode`, so the user approves or keeps planning in Claude's menu, and Ctrl+G edits
+the plan. Claude Code's answer reaches agy as the next turn: after approval, in the new
+mode; after "keep planning", as another `/plan` with the feedback. Headless `claude -p`
+offers no `ExitPlanMode`, so there the plan stays the reply's text, as it does for Claude.
+agy's `ask_question` stays off in Plan; Gemini's open questions are in its plan.
 
 The gateway replaces a running agy with one that resumes the same conversation
 (`--conversation`) when the model, effort, custom agent or folder changes, after a

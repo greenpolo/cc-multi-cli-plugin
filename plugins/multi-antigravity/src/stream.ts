@@ -49,6 +49,8 @@ export interface AntigravityTurnPolicy {
   denied: string[];
   allowed: string[] | null;
   readShell: string[] | null;
+  /** Plan only: the one folder agy may write in, its own plan artifacts (`brain`). */
+  planWrites?: string | null;
 }
 
 type InitEvent = Extract<AntigravityStreamEvent, { event: 'init' }>;
@@ -501,6 +503,7 @@ async function writePolicy(file: string, policy: AntigravityTurnPolicy, platform
     deny: JSON.stringify(policy.denied),
     ...(policy.allowed ? { allow: JSON.stringify(policy.allowed) } : {}),
     ...(policy.readShell ? { readShell: JSON.stringify(policy.readShell) } : {}),
+    ...(policy.planWrites ? { planWrites: policy.planWrites } : {}),
   };
   await atomicWriteFile(file, `${JSON.stringify(record)}\n`, { mode: 0o600, platform });
 }

@@ -9,6 +9,7 @@ import {
   withoutHarnessHandback,
 } from '../harness/handback.ts';
 import { nativeHarnessErrorStatus } from '../harness/native-harness.ts';
+import { withoutPlanApprovalCalls } from '../harness/plan-approval.ts';
 import {
   displayFollowUp,
   FollowUpRefused,
@@ -97,7 +98,9 @@ export function displayRowsRemoved(
   // What Claude Code answered the Claude Code tools a native run called, for that run.
   const answers = followUp ? toolCallAnswers(request.body) : undefined;
   const withoutRows = withoutDisplayTools(request.body, { calls: Boolean(harness) });
-  const body = harness ? withoutHarnessHandback(withoutRows) : withoutRows;
+  const body = harness
+    ? withoutPlanApprovalCalls(withoutHarnessHandback(withoutRows))
+    : withoutRows;
   const raw = body === request.body ? request.raw : Buffer.from(JSON.stringify(body));
   return { body, raw, followUp, answers, deliverHandback, handbackKind };
 }

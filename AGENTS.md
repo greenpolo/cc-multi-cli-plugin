@@ -102,6 +102,7 @@ the provider is signed in. For Claude Mods hook or surface changes, also run
 | `npm run test:live:antigravity` | Antigravity CLI harness | `agy` login |
 | `npm run test:live:antigravity-agent` | A custom agent's body replaces agy's system prompt | `agy` login |
 | `npm run test:live:antigravity-stream` | One agy kept open per conversation: per-turn rules without a restart, `/compact` mid-conversation, a stopped turn, and resume in a new agy | `agy` login |
+| `npm run test:live:antigravity-plan` | Plan through agy's `/plan` delivered as Claude's `ExitPlanMode`, the approved build, and Claude's `/compact` running agy's `/compact` | `agy` login |
 | `npm run test:live:streaming` | An Antigravity run reaches Claude Code step by step as it happens (`--worker`: a worker's last message reaches its parent) | `agy` login (`--worker`: also Claude) |
 | `npm run test:live:claude-tools` | The streaming check plus an Antigravity main agent spawning a Claude subagent with Claude Code's Agent tool (`-- --long`: the subagent runs past agy's default 180 s tool timeout) | `agy` and Claude login |
 | `npm run test:live:grok` | Grok Build CLI harness | Grok Build login |

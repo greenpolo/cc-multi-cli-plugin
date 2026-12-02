@@ -154,6 +154,11 @@ export class HarnessResponse {
     }
   }
 
+  /** The run ended in Plan with this plan for the user to approve (`multi_plan`). */
+  planForApproval(plan: string): void {
+    this.response.multi_plan = plan;
+  }
+
   finish(usage: HarnessUsageFields | undefined, model?: string, effort?: string): MessagesResponse {
     this.closeText();
     this.response.stop_reason = 'end_turn';

@@ -35,6 +35,16 @@ function antigravityHookFile(options: AntigravityPathOptions = {}): string {
   return join(antigravityConfigDirectory(options), 'hooks.json');
 }
 
+/**
+ * agy's own artifact folder, `~/.gemini/antigravity-cli/brain`: each conversation keeps its
+ * implementation plan there (`<conversation>/implementation_plan.md`).
+ */
+export function antigravityBrainDirectory(options: AntigravityPathOptions = {}): string {
+  const join =
+    (options.platform ?? process.platform) === 'win32' ? path.win32.join : path.posix.join;
+  return join(configRoot(options), 'antigravity-cli', 'brain');
+}
+
 export function antigravitySettingsFile(options: AntigravityPathOptions = {}): string {
   const join =
     (options.platform ?? process.platform) === 'win32' ? path.win32.join : path.posix.join;
