@@ -1,3 +1,4 @@
+import type { OfferedTools } from '../claude-tools/offer.ts';
 import type { PermissionContext } from '../providers/mode-hook.ts';
 import type { Emit, MessagesRequest, MessagesResponse } from '../server/messages.ts';
 import type { NativeProgressObserver } from './progress.ts';
@@ -12,6 +13,8 @@ export interface NativeHarness {
     emit?: Emit,
     context?: PermissionContext,
     observe?: NativeProgressObserver,
+    /** Claude Code tools this run's CLI may call (`claude-tools/offer.ts`), when any are offered. */
+    tools?: OfferedTools,
   ): Promise<MessagesResponse>;
   /**
    * The scope's last reply as its durable native session record holds it, read

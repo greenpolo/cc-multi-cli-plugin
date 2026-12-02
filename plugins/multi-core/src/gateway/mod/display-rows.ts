@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { isToolCallId, TOOL_CALL_ID_PREFIX, type ToolAnswer } from '../claude-tools/offer.ts';
 import type {
   ContentBlock,
   MessagesRequest,
@@ -551,19 +552,28 @@ function blocks(message: RequestMessage | undefined): ContentBlock[] | undefined
   return message && Array.isArray(message.content) ? message.content : undefined;
 }
 
-function displayIds(messages: readonly RequestMessage[]): Set<string> {
+/** A tool use the gateway wrote: a display row or, with `calls`, a Claude Code tool a run called. */
+function isWritten(block: ContentBlock, calls: boolean): block is ContentBlock & { id: string } {
+  if (block.type !== 'tool_use' || typeof block.id !== 'string') {
+    return false;
+  }
+  return (
+    (isDisplayTool(block.name) && issuedId.test(block.id)) || (calls && isToolCallId(block.id))
+  );
+}
+
+/**
+ * The tool uses of `messages` that the gateway wrote into a native run's reply: its
+ * display rows and, with `calls`, the Claude Code tools the run called.
+ */
+function displayIds(messages: readonly RequestMessage[], calls = false): Set<string> {
   const ids = new Set<string>();
   for (const message of messages) {
     if (message.role !== 'assistant') {
       continue;
     }
     for (const block of blocks(message) ?? []) {
-      if (
-        block.type === 'tool_use' &&
-        isDisplayTool(block.name) &&
-        typeof block.id === 'string' &&
-        issuedId.test(block.id)
-      ) {
+      if (isWritten(block, calls)) {
         ids.add(block.id);
       }
     }
@@ -572,10 +582,11 @@ function displayIds(messages: readonly RequestMessage[]): Set<string> {
 }
 
 /**
- * The display row ids a request only answers: its last message holds nothing but
- * tool results for the display rows of the assistant message before it (and
- * system reminders or `system` turns). Such a request is the engine continuing after running rows;
- * the gateway answers it with the reply's deferred text, never a native run.
+ * The tool use ids a request only answers: its last message holds nothing but tool
+ * results for the display rows, and the Claude Code tools the run called, of the
+ * assistant message before it (and system reminders or `system` turns). Such a request
+ * is the engine continuing after a step; the gateway answers it with the run's next
+ * step, never a new native run.
  */
 export function displayFollowUp(body: MessagesRequest): string[] | undefined {
   if (!wellFormed(body)) {
@@ -588,7 +599,7 @@ export function displayFollowUp(body: MessagesRequest): string[] | undefined {
   if (!last || turns.at(-1)?.role !== 'user' || previous?.role !== 'assistant') {
     return undefined;
   }
-  const rows = displayIds([previous]);
+  const rows = displayIds([previous], true);
   const results = last.filter((block) => block.type === 'tool_result');
   if (
     !rows.size ||
@@ -603,6 +614,36 @@ export function displayFollowUp(body: MessagesRequest): string[] | undefined {
     return undefined;
   }
   return results.map((block) => String(block.tool_use_id));
+}
+
+function resultText(content: unknown): string {
+  if (typeof content === 'string') {
+    return content;
+  }
+  if (!Array.isArray(content)) {
+    return '';
+  }
+  return content
+    .flatMap((item) => (isRecord(item) && typeof item.text === 'string' ? [item.text] : []))
+    .join('\n');
+}
+
+/**
+ * What Claude Code answered the Claude Code tools a native run called, by tool use
+ * id, from a follow-up request's last message.
+ */
+export function toolCallAnswers(body: MessagesRequest): Map<string, ToolAnswer> {
+  const answers = new Map<string, ToolAnswer>();
+  const turns = (body.messages ?? []).filter((message) => message.role !== 'system');
+  for (const block of blocks(turns.at(-1)) ?? []) {
+    if (block.type === 'tool_result' && isToolCallId(block.tool_use_id)) {
+      answers.set(block.tool_use_id, {
+        text: resultText(block.content),
+        isError: block.is_error === true,
+      });
+    }
+  }
+  return answers;
 }
 
 /**
@@ -702,18 +743,30 @@ function closedUp(messages: RequestMessage[]): RequestMessage[] {
  * its result or its catalogue line in the history. A call a model made to a
  * display name (which the mod refused) stays, so the model sees the refusal. A
  * request without any is returned unchanged, so ordinary traffic keeps its bytes.
+ *
+ * With `calls` (a request for a native harness), the Claude Code tools a native run
+ * called go too: the CLI's own record already holds each call and its result, and
+ * without them the run's steps close up into the one turn the harness recorded.
+ * Any other provider keeps them: they are real tool uses with real results.
  */
-export function withoutDisplayTools(body: MessagesRequest): MessagesRequest {
+export function withoutDisplayTools(
+  body: MessagesRequest,
+  { calls = false }: { calls?: boolean } = {},
+): MessagesRequest {
   if (!wellFormed(body)) {
     return body;
   }
   const tools = body.tools?.filter((tool) => !isDisplayTool(tool.name));
   const messages = body.messages ?? [];
   const serialized = JSON.stringify(messages);
-  if (tools?.length === body.tools?.length && !serialized.includes(DISPLAY_TOOL_SERVER)) {
+  if (
+    tools?.length === body.tools?.length &&
+    !serialized.includes(DISPLAY_TOOL_SERVER) &&
+    !(calls && serialized.includes(TOOL_CALL_ID_PREFIX))
+  ) {
     return body;
   }
-  const rows = displayIds(messages);
+  const rows = displayIds(messages, calls);
   const stripped = rows.size
     ? closedUp(messages.map((message) => withoutRows(message, rows)))
     : messages.map((message) => withoutRows(message, rows));
