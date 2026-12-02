@@ -289,7 +289,9 @@ run IDs support terminal-result recovery. A recoverable run resumes its native
 record; an uncertain run does not rerun actions blindly. Claude, OpenAI, and Zen
 conversations use Claude Code's compaction without Multi's harness checks;
 Cursor, Antigravity and Grok compaction remains provider-owned: the summary turn runs
-without native tools, and Multi prepares no summary ahead of time. Follow-ups forward the
+without native tools, and Multi prepares no summary ahead of time; Antigravity then runs agy's
+own `/compact` on the same agy. A native run that ends in Plan with a plan (Antigravity's
+`/plan`) closes with Claude's own `ExitPlanMode` (`harness/plan-approval.ts`). Follow-ups forward the
 newest turn after the last assistant response. If outer history no longer contains
 the saved response, the harness emits a notice and continues on its native record;
 it does not require a matching prompt hash or unique response anchor. Native state

@@ -281,7 +281,8 @@ export function antigravityCompactionDenyList(): string[] {
   return [...new Set([...Object.values(TOOL_MAP).flat(), ...UNMAPPED_TOOLS])];
 }
 
-const PLAN_NOTICE = 'Plan: only native read, search and web lookup tools run.';
+const PLAN_NOTICE =
+  'Plan: only native read, search and web lookup tools run, and agy writes only its own plan.';
 
 function toolList(serialized: string): string[] {
   const tools: unknown = JSON.parse(serialized);
@@ -451,12 +452,38 @@ function hookCwd(input: object): string | undefined {
   return 'cwd' in input && typeof input.cwd === 'string' ? input.cwd : undefined;
 }
 
+/**
+ * In Plan, agy writes its own implementation plan into its artifact folder: the one write
+ * Plan admits, as Claude's Plan admits its plan file. Every path the call names must be
+ * inside that folder; a call naming none is not a plan write.
+ */
+function planArtifactWrite(
+  name: string,
+  parameters: unknown,
+  planWrites: string | undefined,
+  cwd: string | undefined,
+): boolean {
+  if (planWrites === undefined || !WRITING_TOOLS.has(name)) {
+    return false;
+  }
+  const platform = process.platform;
+  const lib = platform === 'win32' ? path.win32 : path.posix;
+  const paths = pathValues(parameters);
+  return (
+    paths.length > 0 &&
+    paths.every((value) => {
+      const expanded = value.startsWith('~') ? `${os.homedir()}${value.slice(1)}` : value;
+      return inside(lib.resolve(planWrites), lib.resolve(cwd ?? process.cwd(), expanded), platform);
+    })
+  );
+}
+
 /** No policy means an ordinary native CLI session, outside this gateway. */
 export function antigravityToolDecision(
   input: unknown,
   serializedPolicy?: string,
   serializedAllowed?: string,
-  options: { protectedRoots?: string[]; serializedReadShell?: string } = {},
+  options: { protectedRoots?: string[]; serializedReadShell?: string; planWrites?: string } = {},
 ) {
   if (serializedPolicy === undefined) {
     return undefined;
@@ -473,6 +500,9 @@ export function antigravityToolDecision(
     }
     // agy sends a call's arguments as `args` (agy 1.5.18); older builds used `parameters`.
     const parameters = toolArguments(call);
+    if (planArtifactWrite(call.name, parameters, options.planWrites, hookCwd(input))) {
+      return undefined;
+    }
     if (excludedByPolicy(call.name, parameters, denied, allowed)) {
       return readShellDecision(call.name, parameters, options.serializedReadShell);
     }

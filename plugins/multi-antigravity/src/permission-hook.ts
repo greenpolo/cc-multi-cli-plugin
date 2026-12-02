@@ -35,7 +35,12 @@ function policy(file: string) {
   if (deny === undefined) {
     throw new Error('Invalid Antigravity policy file');
   }
-  return { deny, allow: field('allow'), readShell: field('readShell') };
+  return {
+    deny,
+    allow: field('allow'),
+    readShell: field('readShell'),
+    planWrites: field('planWrites'),
+  };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -56,10 +61,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
             deny: process.env.MULTI_ANTIGRAVITY_DENY,
             allow: process.env.MULTI_ANTIGRAVITY_ALLOW,
             readShell: process.env.MULTI_ANTIGRAVITY_READ_SHELL,
+            planWrites: undefined,
           }
         : policy(file);
     const decision = antigravityToolDecision(JSON.parse(input), rules.deny, rules.allow, {
       serializedReadShell: rules.readShell,
+      planWrites: rules.planWrites,
     });
     // agy treats even an empty JSON decision as a denial. No stdout is neutral.
     if (decision) {

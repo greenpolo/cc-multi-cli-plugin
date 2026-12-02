@@ -15,6 +15,11 @@ import {
 } from '../harness/handback.ts';
 import type { NativeHarness } from '../harness/native-harness.ts';
 import { harnessHistoryHash } from '../harness/notices.ts';
+import {
+  emitPlanApproval,
+  planApprovalOffered,
+  withPlanApproval,
+} from '../harness/plan-approval.ts';
 import type { NativeObservation } from '../harness/progress.ts';
 import { ModBridge } from '../mod/bridge.ts';
 import {
@@ -326,10 +331,10 @@ export function createNativeGateway({
       signal,
       model: body.model ?? run.provider,
       deliver: async (reply, final) => {
-        const result =
-          final && deliverHandback ? withHandback(reply, recordedReport(reply) ?? '') : reply;
+        const result = final ? await closingReply(reply, body, deliverHandback) : reply;
         if (result !== reply && body.stream) {
           emitHandback(emit, result);
+          emitPlanApproval(emit, result);
         }
         await serveReply(exchange, result);
       },
@@ -815,4 +820,19 @@ export function createNativeGateway({
       replies.stop();
     }
   });
+}
+
+/**
+ * A run's last reply: a worker's hands its text back; a run that ended in Plan with a
+ * plan asks for approval in Claude's own menu.
+ */
+async function closingReply(
+  reply: MessagesResponse,
+  body: MessagesRequest,
+  deliverHandback: boolean,
+): Promise<MessagesResponse> {
+  if (deliverHandback) {
+    return withHandback(reply, recordedReport(reply) ?? '');
+  }
+  return planApprovalOffered(body) ? await withPlanApproval(reply, body) : reply;
 }
