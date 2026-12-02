@@ -4,6 +4,47 @@ Entries record changes when they were made, including superseded decisions.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 [README.md](README.md) for current capabilities.
 
+## Unreleased
+
+Multi starts with plain `claude`: install the plugins, run `/reload-plugins`, and it works. The `claude-multi` launcher is gone.
+
+- **No launcher.** Every Claude Code session, in the terminal, the desktop app or the
+  background, starts its own gateway when it starts (or when `/reload-plugins` loads the
+  plugin), as desktop sessions already did, and the gateway ends with the session. There
+  is no setup step, launch command, PATH block or `multi` helper; the first session
+  removes the ones an earlier release installed. `claude -p` and Agent SDK runs stay plain
+  Claude unless `MULTI_SERVE=1` is set. A session with
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` runs as plain Claude and says why.
+  - **Remote Control from the second session.** Claude reads the certificate that lets
+    Multi keep Remote Control only when a session starts. The first session names it in
+    Claude's user settings (`env.NODE_EXTRA_CA_CERTS`) and runs without Remote Control,
+    saying so; every later session has it. A renewal keeps the old certificate trusted
+    until it expires, so sessions that started before it keep working.
+  - **Changed for existing setups:** sign in with `/multi-core:login <provider>` (the
+    per-provider `login` and `connect` skills and `multi login` are gone), choose models
+    with `/multi-core:setup --models`, and run `/multi-core:uninstall` before removing the
+    plugins (it now also removes the agy hook and the old launcher). `/multi-core:status`
+    is gone; `/multi-usage` shows each provider. Which providers connect follows the
+    enabled `multi-<name>` plugins, Antigravity included. Claude Code 2.1.287 or newer is
+    required. A session must be signed in to Claude (claude.ai or an API key).
+- **Fixed: a plugin reload left Multi half-working.** After `/reload-plugins`, the new
+  gateway sent its traffic through the old, stopped one, and never received the
+  session's permission mode, so native runs used defaults. The mod now restores the
+  session's own settings before starting a gateway, and posts the permission mode again.
+- **Fixed: a `claude` started inside a session used that session's gateway.** A nested
+  `claude` inherited the gateway's variables, took the parent's gateway for its own, and
+  could stop it when it ended. The gateway a session started is now recorded outside the
+  environment, a nested session starts from the user's own settings, and every Bash
+  command gets the user's own proxy, base URL and headers back with either transport.
+- **The gateway honors your proxy.** It starts with Node's `--use-env-proxy`, so
+  `HTTPS_PROXY` applies to its own outbound calls without a wrapper.
+- **A missing model no longer turns Multi off.** A saved `/model` selection naming a
+  model no connected provider offers today leaves that row out and says so in the debug
+  log.
+- **Live checks.** `test:live:front-door` became `test:live:session` (a plain `claude`
+  session), and `test:live:desktop` runs the same check in a desktop session.
+  `test:live:install` checks the gateway's first run and uninstall.
+
 ## 0.4.5 — 2026-11-30
 
 Agent types are Claude Code's own: any of them runs on any provider's model, and Antigravity follows custom agent files. Core's gateway is sorted into folders by job.

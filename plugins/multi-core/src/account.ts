@@ -1,46 +1,44 @@
-import { fileURLToPath } from 'node:url';
-import { loadProvider } from './gateway/providers/adapter.ts';
+#!/usr/bin/env node
+// `/multi-core:login <provider>`: a provider's own sign-in, or one of its commands
+// (`--cursor-models`). Browser links are emitted by the provider-owned login process. Never
+// read tokens.
+import { loadProvider, loadProviders } from './gateway/providers/adapter.ts';
 import { providerManifest, providerManifests } from './gateway/providers/provider.ts';
-import { providerSelection } from './install/plugins.ts';
 import { run } from './install/process.ts';
+import { handleCommand } from './launch/providers.ts';
 
 async function usage(): Promise<string> {
-  const verbs: string[] = [];
+  const names: string[] = [];
   for (const manifest of providerManifests()) {
-    const { adapter } = await loadProvider(manifest);
-    if (adapter.account) {
-      verbs.push(`${adapter.account.verb} ${manifest.name}`);
+    if ((await loadProvider(manifest)).adapter.account) {
+      names.push(manifest.name);
     }
   }
-  return `Usage: multi status | ${verbs.join(' | ')} | uninstall`;
+  return `Usage: account.ts login ${names.join('|')} | --<provider command>`;
 }
 
 async function main() {
   const [command, provider, ...args] = process.argv.slice(2);
-  const enabled = providerSelection(process.env.MULTI_ENABLED_PROVIDERS) ?? [];
-  const manifest = providerManifest(provider);
-  if (!manifest || !enabled.includes(manifest.name)) {
-    throw new Error('Install and enable the requested Multi provider plugin first.');
-  }
-  const { account } = (await loadProvider(manifest)).adapter;
-  if (command !== 'login' && command !== 'connect') {
+  if (command?.startsWith('--')) {
+    if (await handleCommand(command, loadProviders())) {
+      return 0;
+    }
     throw new Error(await usage());
   }
-  if (!account || account.verb !== command) {
-    throw new Error(
-      account
-        ? `${manifest.label} uses multi ${account.verb} ${manifest.name}, not multi ${command}.`
-        : await usage(),
-    );
+  const manifest = providerManifest(provider);
+  if (command !== 'login' || !manifest) {
+    throw new Error(await usage());
+  }
+  const { account } = (await loadProvider(manifest)).adapter;
+  if (!account) {
+    throw new Error(`${manifest.label} needs no sign-in through Multi.`);
   }
   return account.run(args, {
     run,
-    launcher: (flag) =>
-      run(process.execPath, [fileURLToPath(new URL('./launcher.ts', import.meta.url)), flag]),
+    command: async (flag) => ((await handleCommand(flag, loadProviders())) ? 0 : 1),
   });
 }
 
-// Browser links are emitted by the provider-owned login process. Never read tokens.
 void main().then(
   (code) => {
     process.exitCode = code;

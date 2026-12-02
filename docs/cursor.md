@@ -5,15 +5,15 @@ Use Cursor's official SDK as a native coding worker inside Claude Code.
 ## Setup
 
 Install the plugin as described in [docs/installation.md](installation.md), then
-run `/multi-cursor:login` to complete Cursor's official SDK browser login. From a
-checkout, run `node plugins/multi-core/src/launcher.ts --cursor-login`. The SDK
+run `/multi-core:login cursor` to complete Cursor's official SDK browser login. From a
+checkout, run `node plugins/multi-core/src/account.ts --cursor-login`. The SDK
 also accepts `CURSOR_API_KEY`; Cursor owns the credential and billing.
 Base selections set `fast=false` when the account advertises that parameter. This
 keeps Fast off unless an explicit Fast preset is selected.
 
 ## Models and workers
 
-The launcher discovers the account catalog. `/model` shows these default Cursor
+Each session's gateway discovers the account catalog. `/model` shows these default Cursor
 rows when available:
 
 | Picker row | Route |

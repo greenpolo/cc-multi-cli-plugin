@@ -43,7 +43,7 @@ export interface ModRouteContext {
   rows?: DisplayRows;
   /** The per-session keys; a detached session's key is dropped with the session. */
   keys?: ModSessionKeys;
-  /** Ends a gateway its mod started (serve.ts); a launcher's gateway ends with its Claude. */
+  /** Ends the gateway its mod started (serve.ts); a gateway started in-process has none. */
   stop?: () => void;
 }
 
@@ -142,7 +142,7 @@ async function handlePostRoute(
   switch (route) {
     case '/multi/mod/stop':
       if (!context.stop) {
-        throw new Error('This gateway ends with the Claude its launcher started');
+        throw new Error('This gateway was not started by a mod');
       }
       res.once('finish', context.stop);
       return reply(res, { accepted: true });

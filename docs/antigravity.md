@@ -8,18 +8,15 @@ Install the plugin as described in [docs/installation.md](installation.md). Sign
 in with the official `agy` account flow, then connect it to Claude Code:
 
 ```text
-/multi-antigravity:connect
+/multi-core:login antigravity
 ```
 
-The connection command installs the scoped global `PreToolUse` hook. From a
-checkout, the equivalent setup is:
+The login installs the scoped global `PreToolUse` hook; each session installs it too,
+so the login is only needed to check it by hand. From a checkout, the equivalent is
+`node plugins/multi-core/src/account.ts --antigravity-setup`, and
+`MULTI_ANTIGRAVITY=1 claude --plugin-dir <checkout>` enables Antigravity without its plugin.
 
-```sh
-node plugins/multi-core/src/launcher.ts --antigravity-setup
-MULTI_ANTIGRAVITY=1 node plugins/multi-core/src/launcher.ts
-```
-
-Every launch points the hook at the copy of the plugin that is running, and each native
+Every session points the hook at the copy of the plugin that is running, and each native
 run repairs it if another copy changed it, so updating or switching copies needs no
 second setup. `--antigravity-models` lists the catalog. The gateway uses `agy` authentication
 and does not read provider tokens or call Antigravity model endpoints.
@@ -167,12 +164,11 @@ Custom agent bodies go in `~/.gemini/config/agents/multi-<hash>/` on every OS.
 
 On Windows `~` is `%USERPROFILE%`. Earlier releases wrote the hook under
 `%LOCALAPPDATA%\gemini`, which `agy` does not read, so on Windows no Claude rule
-reached `agy`; `multi uninstall` removes that stale entry too.
+reached `agy`; `/multi-core:uninstall` removes that stale entry too.
 
-The installed hook is named `multi-cli-antigravity`. Setup preserves other hook
-entries. Every launch with Antigravity enabled rewrites the entry, so it follows a plugin
-update; run setup again after moving the checkout or changing the Node install.
-`multi uninstall` removes the entry.
+The installed hook is named `multi-cli-antigravity`. Multi preserves other hook
+entries. Every session with Antigravity enabled rewrites the entry, so it follows a plugin
+update, a moved checkout or a changed Node install. `/multi-core:uninstall` removes the entry.
 
 ## Limits
 

@@ -35,8 +35,9 @@ provider's policies.
 | Antigravity hook and settings | `~/.gemini/config/hooks.json` and `~/.gemini/antigravity-cli/settings.json` on Unix; `%LOCALAPPDATA%/gemini/config/hooks.json` and `%LOCALAPPDATA%/gemini/antigravity-cli/settings.json` on Windows. |
 | Antigravity run state | The `multi-harness` directory beside Antigravity's settings file. It contains session and response records for continuation and recovery. |
 | Grok run state | The `multi-harness` directory under `~/.grok`. It contains session and response records for continuation and recovery. Grok's own sessions stay in `~/.grok/sessions`. |
-| Multi installation state | `~/.local/share/multi-cli/`, including `state.json`, wrappers, and runtime files. |
-| Temporary launcher settings | A `multi-native-settings-*` directory under the platform temporary directory. It is removed on normal shutdown. |
+| Multi installation state | `~/.local/share/multi-cli/`: `state.json` and the front door's certificate and key (`front-door/`). |
+| Claude settings entries | `env.NODE_EXTRA_CA_CERTS` and the `multi/` rows of `modelPicker` in Claude's user settings. |
+| Temporary gateway files | A `multi-native-settings-*` directory under the platform temporary directory. It is removed when the session ends. |
 | Optional trace output | `MULTI_NATIVE_TRACE=1` enables routing, model, status, and tool-name diagnostics on stderr, without prompt bodies or credentials. Redirect stderr explicitly to save them. |
 | Optional receipts | The file selected by `MULTI_RECEIPTS_FILE`, containing session/worker identifiers, timing, outcomes, model and usage totals, without prompts, responses, tool arguments, or credentials. |
 
@@ -53,9 +54,9 @@ and execution state in provider-controlled locations.
 
 ## Removing data
 
-Stop Claude and active provider runs first, then run `multi uninstall`.
+Stop active provider runs first, then run `/multi-core:uninstall`.
 
-This removes Multi startup files and its installation state, not provider run
+This removes Multi's settings entries, certificate and installation state, not provider run
 records. To remove Multi run records, remove the Cursor, Antigravity, and Grok
 `multi-harness` directories listed above. Optional receipt files and redirected
 trace logs must be removed separately. Remove temporary `multi-native-settings-*`

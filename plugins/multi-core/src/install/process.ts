@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { executableInvocation, UnsafeCommandArgumentError } from '../gateway/util/executable.ts';
+import { executableInvocation } from '../gateway/util/executable.ts';
 import { terminateProcessTree } from '../gateway/util/process-tree.ts';
 
 export interface RunOptions {
@@ -55,7 +55,7 @@ const RESTORABLE = [
 ] as const;
 const ORIGINAL_PREFIX = 'MULTI_ORIG_';
 
-/** Remember the caller's own values before the launcher replaces them. */
+/** Remember the session's own values before the gateway replaces them. */
 export function rememberOriginalEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const remembered: NodeJS.ProcessEnv = {};
   for (const name of RESTORABLE) {
@@ -93,28 +93,6 @@ export function withoutGateway(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
     }
   }
   return result;
-}
-
-/**
- * Node's fetch ignores HTTP_PROXY and HTTPS_PROXY unless NODE_USE_ENV_PROXY=1 is set
- * when the process starts; setting it later has no effect. A user who needs a proxy to
- * reach Anthropic or a provider has it for Claude Code itself, so the gateway has to
- * honor it too. True when the process is configured for a proxy but not yet using it.
- */
-export function needsEnvProxy(env: NodeJS.ProcessEnv): boolean {
-  return (
-    env.NODE_USE_ENV_PROXY === undefined &&
-    ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy'].some((name) => Boolean(env[name]))
-  );
-}
-
-/** The message a failed `run` is reported with; a refused argument is named and explained. */
-export function describeRunError(error: unknown): string {
-  if (error instanceof UnsafeCommandArgumentError) {
-    const shown = error.argument.length > 80 ? `${error.argument.slice(0, 80)}...` : error.argument;
-    return `Claude is launched through a .cmd/.bat file, and cmd.exe cannot pass the argument ${JSON.stringify(shown)} safely (it contains one of " % ! ^ & | < > or a line break). Run Claude through the npm-installed claude (npm install -g @anthropic-ai/claude-code) or the native installer, or avoid those characters in the argument.`;
-  }
-  return error instanceof Error ? error.message : String(error);
 }
 
 const PROXY_VARIABLES = ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy'];

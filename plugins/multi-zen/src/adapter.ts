@@ -12,7 +12,7 @@ import { zenUsageReader } from './usage-adapter.ts';
 async function secretInput(): Promise<string> {
   if (!process.stdin.isTTY) {
     throw new Error(
-      'Run multi connect zen in your own terminal for hidden key entry. Do not paste the key into Claude.',
+      'Run /multi-core:login zen for the command to run in your own terminal for hidden key entry. Do not paste the key into Claude.',
     );
   }
   process.stderr.write('Zen API key (hidden): ');
@@ -59,7 +59,7 @@ async function secretInput(): Promise<string> {
 async function connectZen(replace: boolean): Promise<number> {
   if (!replace && (await readZenKey())) {
     console.log(
-      'Zen credentials found. Relaunch Claude to load Zen models, or run `multi connect zen --replace` to save a new key.',
+      'Zen credentials found. Relaunch Claude to load Zen models, or run /multi-core:login zen --replace to save a new key.',
     );
     return 0;
   }

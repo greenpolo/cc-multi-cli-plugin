@@ -47,6 +47,8 @@ declare module 'claude-code' {
       usagePanes: Record<string, MultiCoreUsagePane>;
       /** The gateway's per-session mod key, by session id. Never logged or drawn. */
       modKeys: Record<string, string>;
+      /** The URL of the gateway this process's mod started; empty when it started none. */
+      servedGateway: string;
     };
   }
 }

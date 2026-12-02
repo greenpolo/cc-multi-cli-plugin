@@ -82,17 +82,6 @@ Claude's explicit deny rules. Details are in [ARCHITECTURE.md](../ARCHITECTURE.m
 
 An unknown model, an unknown provider, or a provider that is not connected fails with a plain message. A permission mode or a Claude setting never does.
 
-## Without Anthropic credentials
-
-The launcher keeps Auto available for external models even when Claude is signed
-out. Gateway-served tools receive provider verdicts; Claude inference and any
-Claude-only classifier request are refused locally with "Anthropic is not signed
-in", without forwarding or borrowing another provider's credentials.
-
-A few Claude-only checks outside the gateway (for example AskUserQuestion
-auto-answer or sandbox network classification) can still show a dialog or deny in a
-signed-out session; sign in to Claude for those.
-
 ## Managed policy sources
 
 Each native run reads the selected settings files, so an edit applies to the next run. The managed policy is read once per session. Managed settings use the following locations.

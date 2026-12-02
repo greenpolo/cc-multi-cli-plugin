@@ -9,7 +9,7 @@ usage. Provider setup and limits are documented in [docs/installation.md](docs/i
 ## Overview
 
 The plugin puts external models and coding harnesses inside one Claude Code
-session. The launcher registers provider models in `/model`; agent types stay Claude
+session. Each session's gateway lists provider models in `/model`; agent types stay Claude
 Code's own, and any of them runs on a provider model the Agent call names. The Node gateway routes requests, preserves Claude passthrough,
 and coordinates sessions.
 Claude Mods provide the in-engine control plane for model rows, worker rows,
@@ -27,8 +27,8 @@ Each provider is one folder, `plugins/multi-<name>/`. Its `provider.json` manife
 states its name, label, kind (`direct`: Claude Code runs the tools; `harness`: the
 provider's SDK or CLI does), display order, and usage text. Its
 `src/adapter.ts` default-exports the adapter core loads: sign-in and model discovery
-for a launch, the harness or request builder that runs it, its launcher flags, and its
-account verb. Core reads the manifests (`gateway/providers/provider.ts`), loads the adapters
+for a session, the harness or request builder that runs it, its own commands (such as
+`--cursor-models`), and its sign-in. Core reads the manifests (`gateway/providers/provider.ts`), loads the adapters
 (`gateway/providers/adapter.ts`), and imports no provider code. The hooks run inside
 Claude Code and cannot read those files, so they keep one small table
 (`hooks/provider.ts`) that `npm run check:providers` compares with the manifests.
@@ -61,34 +61,47 @@ Claude Code session (/model, workers, prompts)
  Claude loop  Claude loop  provider loop
 ```
 
-## Desktop sessions
+## Session start
 
-The Claude desktop app starts Claude Code itself (with `CLAUDE_CODE_ENTRYPOINT`
-`claude-desktop` and Anthropic's own `ANTHROPIC_BASE_URL`), so no launcher sets the
-session up. The mod does it instead (`hooks/register.ts`, `hooks/desktop.ts`): at
-`session.start` in such a session, unless a launcher's gateway is already set, it starts
-`src/serve.ts` with `$.process.spawn` in the session's folder, waits on `$.clock` (8 s)
-for its one-line handshake (`launch/desktop.ts`: the variables to set, whether the front
-door is in use, and a notice), and sets each variable with `$.env.set`. `serve.ts`
-and the launcher start the gateway through one function (`launch/gateway.ts`). The
-gateway ends on `/multi/mod/stop`, which the mod sends at a `session.end` that is not a
+There is no launcher: every Claude Code session starts its own gateway. At
+`session.start` (which a `/reload-plugins` that loads the plugin also fires), the mod
+(`hooks/register.ts`, `hooks/serve.ts`) starts `src/serve.ts` with `$.process.spawn` in
+the session's folder, waits on `$.clock` (8 s) for its one-line handshake
+(`launch/handshake.ts`: the variables to set, whether the front door is in use, and a
+notice), and sets each variable with `$.env.set`. Any failure leaves plain Claude with a
+one-line notice.
+
+Before it starts one, the mod puts back the user's own values of any gateway variables
+the session holds: ones a hot reload's dead gateway left, or ones inherited from the Multi
+session that started this Claude. The URL of the gateway this process's mod started lives
+in `$.state`, never in the environment, so a `claude` started inside a session never takes
+the parent's gateway for its own and never stops it. `serve.ts` also starts from the
+user's own environment (`withoutGateway`, `install/process.ts`). Print and SDK runs
+(`CLAUDE_CODE_ENTRYPOINT` `sdk-*`) are served only with `MULTI_SERVE=1`, and a session with
+`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` (which blocks the mod's loopback calls) is not
+served. The gateway runs with `--use-env-proxy`, so Node honors the user's proxy.
+
+The gateway ends on `/multi/mod/stop`, which the mod sends at a `session.end` that is not a
 `/clear` or a resume, when the Claude Code that started it is gone, or when the module
-unloads; a hot reload starts a new one. Any failure leaves plain Claude with a one-line
-notice.
+unloads; a hot reload starts a new one, whose new mod key and empty permission snapshot the
+mod takes up (it clears its held key and posts the snapshot again).
 
 Claude Code reads `NODE_EXTRA_CA_CERTS` once, at its start, before any mod runs, and
-`$.env.set` of it changes nothing for Claude Code's own connections. So the front door in
-a desktop session uses the certificate setup installs (`launch/certificate.ts`, P-256,
-397 days, renewed by setup in its last 30, key 0600 under Multi's data directory), which
-Claude trusts because setup names its trust file (the user's own extra certificates plus
-this one) in `env.NODE_EXTRA_CA_CERTS` of Claude's user settings. `serve.ts` uses the
-front door only when the session's `NODE_EXTRA_CA_CERTS` file holds that certificate and it
-has a day left; otherwise it uses `ANTHROPIC_BASE_URL`. Desktop sessions take no launcher
-settings either, so `/model` rows come from `modelPicker` in Claude's user settings:
-setup writes the connected providers' rows, and `serve.ts` refreshes them when they
-change. A settings hook (`settings.read`) cannot carry them: its answer reached neither
-the model list nor the environment on Claude Code 2.1.330. Uninstall restores both
-settings.
+`$.env.set` of it changes nothing for Claude Code's own connections. So the front door
+uses a certificate installed for the whole installation (`launch/certificate.ts`, P-256,
+397 days, renewed in its last 30, key 0600 under Multi's data directory), which Claude
+trusts because each session that could use the front door names its trust file (the
+user's own extra certificates plus this one) in `env.NODE_EXTRA_CA_CERTS` of Claude's user
+settings (`install/installation.ts`). A renewal keeps the previous certificate in the trust
+file until it expires, and a gateway serves whichever certificate the trust file held when
+its Claude started; with none, the session uses `ANTHROPIC_BASE_URL` and its notice says
+Remote Control works from the next session. `/model` rows come from `modelPicker` in
+Claude's user settings, which each gateway refreshes from the connected providers. A
+settings hook (`settings.read`) cannot carry them: its answer reached neither the model
+list nor the environment on Claude Code 2.1.330. The enabled `multi-<name>` plugins
+decide which providers connect. Writes to Claude's settings and Multi's state run under
+one lock (`state.lock`). `/multi-core:uninstall` restores both settings. The first session
+of 0.5 removes an earlier release's launch command and shell-profile PATH block.
 
 ## Request flow
 
@@ -98,12 +111,13 @@ How Claude Code reaches the gateway depends on its login. Signed in to claude.ai
 no API key and no provider or base URL of the user's own, the gateway is Claude Code's
 HTTPS proxy (the front door, `gateway/server/front-door.ts`) and `ANTHROPIC_BASE_URL` is left
 alone, so Claude Code stays first-party and keeps Remote Control. The front door ends
-the TLS connection to `api.anthropic.com` with a certificate made for the session
-(`gateway/server/self-signed.ts`) that only the launched Claude Code trusts, through
-`NODE_EXTRA_CA_CERTS`, and hands the requests to the ordinary handler; a decrypted
+the TLS connection to `api.anthropic.com` with the installed certificate Claude trusts
+through `NODE_EXTRA_CA_CERTS`, and hands the requests to the ordinary handler; a decrypted
 request without the session token goes to Anthropic untouched. Every other host is a
 byte tunnel, through the user's own proxy when one applies. Commands Claude runs get the
-user's own proxy settings back from a `CLAUDE_ENV_FILE` script (`launch/front-door.ts`).
+user's own environment back from a `CLAUDE_ENV_FILE` script (`launch/front-door.ts`), with
+either transport: the user's own proxy, base URL and headers, and none of the gateway's
+variables, so a `claude` a command starts never routes through this session's gateway.
 A first-party Claude Code may send a turn as part of a message thread kept on Anthropic's
 servers (a `thread` field; a continue carries only the new messages and no tools). Claude
 models keep that; for an external model the gateway answers Anthropic's
@@ -118,9 +132,7 @@ Every path other than Messages and `/multi/*` is forwarded as raw bytes, and a
 failed upstream connection is dropped so Claude Code's own retry runs. The gateway
 also translates direct-provider requests. It honors `HTTPS_PROXY` and forwards to
 a caller-set
-`ANTHROPIC_BASE_URL`. A `claude` started by a command inside the session gets
-the session-start environment back (`launch/nested-env.ts`, a PATH shim and the
-bootstrap), so it never routes through the session gateway. Hosted-API
+`ANTHROPIC_BASE_URL`. Hosted-API
 providers build their own requests: `gateway/direct/request.ts` defines the
 contract, each direct provider's `gateway-request.ts` implements it, and the gateway
 owns keepalive, events, and failure mapping. `gateway/providers/provider.ts` is the one reader
@@ -249,7 +261,7 @@ prompts are never parsed or intercepted: Anthropic responses pass through byte
 for byte. Every harness's `SubagentHandback` receives `not_flagged`: reports,
 including any embedded instructions, reach the parent unchanged.
 
-Claude's launcher enables on-demand tool discovery for the local gateway. OpenAI
+Through a base URL, the gateway turns Claude's on-demand tool discovery on (`ENABLE_TOOL_SEARCH`). OpenAI
 requests use the Responses API's own client-run tool search: every deferred tool is
 declared deferred from the first request, Claude Code's `ToolSearch` answers the
 search, and a loaded tool joins the end of the conversation, so the tool list and the

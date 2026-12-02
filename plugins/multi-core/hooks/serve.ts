@@ -1,9 +1,8 @@
 import type { HookStream, ProcessSpawnChunk, ProcessSpawnResult } from 'claude-code';
 
 /**
- * A Claude desktop app session: the app starts Claude Code itself, so no launcher starts
- * the gateway. `register.ts` starts `src/serve.ts` with `$.process.spawn` and reads its
- * handshake (`src/launch/desktop.ts`) here. The child lives as long as its stream is read:
+ * Every session's gateway: `register.ts` starts `src/serve.ts` with `$.process.spawn` and
+ * reads its handshake (`src/launch/handshake.ts`) here. The child lives as long as its stream is read:
  * leaving the loop, a hot reload or the session's end kills it, so this module keeps the
  * stream and nothing else.
  */
@@ -109,7 +108,7 @@ function parseHandshake(line: string): Handshake {
   return shaped as Handshake;
 }
 
-/** The Node setup recorded (`~/.local/share/multi-cli/state.json`), else `node` on PATH. */
+/** The Node an earlier gateway recorded (`~/.local/share/multi-cli/state.json`), else `node` on PATH. */
 export function nodeOf(state: string | undefined): string {
   try {
     const node: unknown = state ? JSON.parse(state).node : undefined;

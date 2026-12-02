@@ -5,10 +5,10 @@ OpenCode Zen models use direct API requests while Claude Code owns tools, permis
 ## Setup
 
 1. Install the core and Zen plugins. See [docs/installation.md](installation.md).
-2. Run `/multi-zen:connect`.
+2. Run `/multi-core:login zen`.
 3. Open a separate terminal and run the connection command shown by the skill;
    the helper prompts for the key there without echoing it.
-4. Relaunch the session so Zen models and workers load.
+4. Run `/reload-plugins` or start a new session so Zen models and workers load.
 
 Zen uses an API key stored in OpenCode's auth store. The writer requests mode
 `0600` on POSIX; Windows access is governed by filesystem ACLs.

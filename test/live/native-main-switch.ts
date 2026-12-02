@@ -1,14 +1,13 @@
 // Opt-in live test. Only generated fixtures are sent to the two subscription providers.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
-import { fileURLToPath } from 'node:url';
 import { removeTemporary } from '../temporary.ts';
 import { isolatedEnvironment } from './environment.ts';
+import { multiSpawn } from './session.ts';
 
 /** The Claude Code stream-json events this reproducer drives and inspects. */
 interface ClaudeEvent {
@@ -28,14 +27,8 @@ interface Waiter {
 const cwd = await mkdtemp(path.join(tmpdir(), 'native-main-switch-'));
 const nonce = randomBytes(8).toString('hex');
 await writeFile(path.join(cwd, 'fixture.txt'), `alpha ${nonce}\n`);
-const launcher = fileURLToPath(
-  new URL('../../plugins/multi-core/src/launcher.ts', import.meta.url),
-);
-const child = spawn(
-  process.execPath,
+const child = multiSpawn(
   [
-    launcher,
-    '--',
     '-p',
     '--input-format',
     'stream-json',

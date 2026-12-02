@@ -2,7 +2,6 @@ import type { EngineInterface, Register } from 'claude-code';
 import { atom, read, update } from 'claude-code';
 import type { MultiCoreDisplayTools, MultiCorePolicy } from '../types/multi-core.d.ts';
 import { register as registerCompaction } from './compact.ts';
-import { HANDSHAKE_MS, nodeOf, noticeText, readHandshake, stopServed } from './desktop.ts';
 import { isActive, postJson, type Wire } from './gateway.ts';
 import { register as registerLifecycle } from './lifecycle.ts';
 import { type PromptSnapshot, recordPrompt, snapshotKey } from './policy.ts';
@@ -14,6 +13,7 @@ import {
   register as registerRows,
   syncDisplayTools,
 } from './rows.ts';
+import { HANDSHAKE_MS, nodeOf, noticeText, readHandshake, stopServed } from './serve.ts';
 import { defined } from './state.ts';
 import { register as registerUsage } from './usage.ts';
 import { register as registerWorkers } from './workers.ts';
@@ -22,6 +22,12 @@ const modKeys = atom(
   { plugin: 'multi-core', key: 'modKeys' } as const,
   {} as Record<string, string>,
 );
+/**
+ * The gateway URL this process's mod started. It lives in `$.state`, not the environment,
+ * so a `claude` this session starts (which inherits the environment) never takes the
+ * parent's gateway for its own.
+ */
+const servedGateway = atom({ plugin: 'multi-core', key: 'servedGateway' } as const, '');
 
 const wire = ($: EngineInterface): Wire => ({
   url: () => $.env.get('MULTI_MOD_GATEWAY_URL'),
@@ -66,7 +72,7 @@ export const register: Register = (on, options) => {
     return next(event);
   });
   on('session.start', async ($, event, next) => {
-    await serveDesktop($);
+    await serveSession($);
     if (await isActive(wire($))) {
       await $.command.register({
         name: 'multi-usage',
@@ -90,23 +96,28 @@ export const register: Register = (on, options) => {
 };
 
 /**
- * A Claude desktop app session has no launcher, so the mod starts the gateway (src/serve.ts)
- * and sets the session's environment from its handshake, as the launcher sets a terminal
- * session's. Only the desktop app's own sessions are served: a terminal keeps `claude-multi`,
- * and a session a launcher started (its gateway is set and is not one this mod started) is
- * left alone. A hot reload or a new start replaces the gateway this mod started; any failure
- * leaves plain Claude with a one-line notice.
+ * Every interactive session starts its own gateway (src/serve.ts) and points Claude at it
+ * through the variables its handshake names. Variables a session inherited (a `claude`
+ * started inside another Multi session) or left by a gateway this mod started before a hot
+ * reload go back to the user's own first, so the new gateway never routes through a dead or
+ * foreign one. Print and SDK runs (`claude -p`, the Agent SDK) are served only with
+ * `MULTI_SERVE=1`. Any failure leaves plain Claude with a one-line notice.
  */
-async function serveDesktop($: EngineInterface): Promise<void> {
-  if ((await $.env.get('CLAUDE_CODE_ENTRYPOINT')) !== 'claude-desktop') {
-    return;
+async function serveSession($: EngineInterface): Promise<void> {
+  if (await $.env.get('MULTI_MOD_GATEWAY_URL')) {
+    stopServed();
+    await restoreSession($);
   }
-  const ours = Boolean(await $.env.get('MULTI_DESKTOP_GATEWAY'));
-  if ((await $.env.get('MULTI_MOD_GATEWAY_URL')) && !ours) {
+  if (!(await wanted($))) {
     return;
   }
   const stream = $.process.spawn({
-    argv: [await installedNode($), `${$.plugin.root}/plugins/multi-core/src/serve.ts`],
+    argv: [
+      await installedNode($),
+      // Node honors HTTP(S)_PROXY only when started to: the gateway needs the user's proxy.
+      '--use-env-proxy',
+      `${$.plugin.root}/plugins/multi-core/src/serve.ts`,
+    ],
     cwd: await $.session.cwd(),
   });
   const waiting = new AbortController();
@@ -122,23 +133,47 @@ async function serveDesktop($: EngineInterface): Promise<void> {
     for (const [name, value] of Object.entries(handshake.env)) {
       await setVariable($, name, value || undefined);
     }
-    await $.env.set('MULTI_DESKTOP_GATEWAY', '1');
+    // A new gateway knows neither this session's key nor its permission snapshot.
+    await update($, servedGateway, () => handshake.env.MULTI_MOD_GATEWAY_URL ?? '');
+    await update($, modKeys, () => ({}));
+    await update($, policy, () => ({}));
     if (handshake.notice) {
       $.ui.toast(noticeText(handshake.notice));
     }
   } catch (error) {
     stopServed();
-    if (ours) {
-      await restoreSession($);
-    }
-    const reason = error instanceof Error ? error.message : String(error);
-    $.ui.toast(noticeText(`Multi is off in this session: ${reason}`));
+    await restoreSession($);
+    $.ui.toast(noticeText(`Multi is off in this session: ${failureReason(error)}`));
   } finally {
     waiting.abort();
   }
 }
 
-/** The Node that setup recorded, which a desktop app's own PATH may not hold. */
+/** Why the gateway did not start; a missing or old Node is named as such. */
+function failureReason(error: unknown): string {
+  const reason = error instanceof Error ? error.message : String(error);
+  return /ENOENT|bad option|--use-env-proxy/.test(reason)
+    ? `${reason} (Multi needs Node 24.12 or newer on PATH)`
+    : reason;
+}
+
+/** Whether this session should start a gateway; says why not when the user can fix it. */
+async function wanted($: EngineInterface): Promise<boolean> {
+  const entrypoint = (await $.env.get('CLAUDE_CODE_ENTRYPOINT')) ?? '';
+  if (entrypoint.startsWith('sdk') && (await $.env.get('MULTI_SERVE')) !== '1') {
+    return false;
+  }
+  if (await $.env.get('CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC')) {
+    // The flag also blocks this mod's calls to its local gateway.
+    $.ui.toast(
+      'Multi is off: CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC blocks its local gateway. Set DISABLE_AUTOUPDATER, DISABLE_TELEMETRY, DISABLE_ERROR_REPORTING, DISABLE_BUG_COMMAND and DISABLE_FEEDBACK_COMMAND instead.',
+    );
+    return false;
+  }
+  return true;
+}
+
+/** The Node an earlier gateway recorded, which a desktop app's own PATH may not hold. */
 async function installedNode($: EngineInterface): Promise<string> {
   const home = (await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME'));
   try {
@@ -149,7 +184,7 @@ async function installedNode($: EngineInterface): Promise<string> {
 }
 
 /**
- * Sets one variable the handshake names (src/launch/desktop.ts `DESKTOP_VARIABLES`). The
+ * Sets one variable the handshake names (src/launch/handshake.ts `SESSION_VARIABLES`). The
  * engine admits only names spelled in this module, so each is spelled here; any other
  * name is ignored.
  */
@@ -204,7 +239,7 @@ async function setOriginal($: EngineInterface, name: string, value: string | und
   }
 }
 
-/** A replacement gateway failed to start: the session goes back to the user's own values. */
+/** The session goes back to the user's own values: no gateway is set. */
 async function restoreSession($: EngineInterface) {
   await $.env.set('ANTHROPIC_BASE_URL', await $.env.get('MULTI_ORIG_ANTHROPIC_BASE_URL'));
   await $.env.set(
@@ -218,12 +253,11 @@ async function restoreSession($: EngineInterface) {
   await $.env.set('CLAUDE_ENV_FILE', await $.env.get('MULTI_ORIG_CLAUDE_ENV_FILE'));
   await $.env.set('MULTI_GATEWAY_TOKEN', undefined);
   await $.env.set('MULTI_MOD_GATEWAY_URL', undefined);
-  await $.env.set('MULTI_DESKTOP_GATEWAY', undefined);
+  await update($, servedGateway, () => '');
 }
 
 /**
- * The gateway's first record of a session (which also tells the launcher the mod is
- * live). `/clear` ends a session and starts another in the process without a
+ * The gateway's first record of a session. `/clear` ends a session and starts another in the process without a
  * `session.start`, and `session.end` made the gateway forget the first, so the next
  * prompt greets it again before recording its snapshot.
  */
@@ -234,7 +268,8 @@ async function greet($: EngineInterface, sessionId: string, cwd: string) {
     model: await $.session.model(),
     event: 'start',
   });
-  await update($, policy, (held) => defined({ ...held, handshake: sessionId }));
+  // The new record has no snapshot yet: the next prompt posts it again.
+  await update($, policy, (held) => defined({ ...held, handshake: sessionId, posted: undefined }));
 }
 
 /**

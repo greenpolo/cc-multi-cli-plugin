@@ -84,9 +84,7 @@ await writeFile(
 );
 
 // Resolve the worker's context exactly as the gateway does for an Agent call of this type.
-const modes = new PermissionModes((dir) =>
-  loadWorkerPermissions(dir, {}, [], { permissions: {}, multiCoreEnabled: false }),
-);
+const modes = new PermissionModes((dir) => loadWorkerPermissions(dir, {}, [], { permissions: {} }));
 await modes.ready(cwd);
 const session = randomUUID();
 modes.recordSession(session, { permissionMode: 'bypassPermissions', cwd });

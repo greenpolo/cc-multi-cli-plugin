@@ -1,12 +1,13 @@
-// Opt-in: a Claude desktop app session, which starts no launcher. Runs the Claude Code the
-// desktop app bundles, with the environment the app gives its sessions, and this checkout's
-// mod, which starts the gateway itself (src/serve.ts). Needs a claude.ai login and a Codex
-// login; one Claude turn and one small OpenAI worker run.
+// Opt-in: a plain `claude` session with this checkout's plugin, whose mod starts the gateway
+// itself (src/serve.ts). With `--desktop`, the Claude Code the desktop app bundles, with the
+// environment the app gives its sessions. Needs a claude.ai login and a Codex login; one
+// Claude turn and one small OpenAI worker run.
 //
 // Checks that the mod served the session: a general-purpose agent on an OpenAI model answers
-// through the gateway, and the gateway ends with the session. When setup has installed the
-// front door's certificate, it also checks that Claude's own requests go through the front
-// door (which keeps Remote Control) and that a Bash command gets no gateway proxy.
+// through the gateway, and the gateway ends with the session. When an earlier session has
+// installed the front door's certificate, it also checks that Claude's own requests go
+// through the front door (which keeps Remote Control) and that a Bash command gets no
+// gateway proxy. Remote Control itself needs an interactive session: start `claude --rc`.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, statSync } from 'node:fs';
@@ -17,13 +18,13 @@ import { fileURLToPath } from 'node:url';
 import { terminateProcessTree } from '../../plugins/multi-core/src/gateway/util/process-tree.ts';
 import {
   certificateFiles,
-  installedCertificate,
+  trustedCertificate,
 } from '../../plugins/multi-core/src/launch/certificate.ts';
 import { isolatedEnvironment } from './environment.ts';
 
 if (process.argv.includes('--help')) {
   console.log(
-    "Usage: node test/live/native-desktop.ts\nRuns the desktop app's bundled Claude Code (or MULTI_DESKTOP_CLAUDE) as a desktop session with this checkout's mod. Uses native Claude and Codex logins and real usage. Keeps temporary evidence; no global settings changes.",
+    "Usage: node test/live/native-session.ts [--desktop]\nRuns claude (with --desktop, the desktop app's bundled Claude Code or MULTI_DESKTOP_CLAUDE, as a desktop session) with this checkout's plugin. Uses native Claude and Codex logins and real usage. Keeps temporary evidence; the gateway updates Multi's /model rows and certificate in Claude's user settings.",
   );
   process.exit(0);
 }
@@ -70,12 +71,16 @@ function servedGateways(): string[] {
     .map((line) => line.trim().split(/\s+/)[0] ?? '');
 }
 
-const claude = desktopClaude();
+const desktop = process.argv.includes('--desktop');
+const claude = desktop ? desktopClaude() : 'claude';
 const root = fileURLToPath(new URL('../..', import.meta.url));
-const cwd = await mkdtemp(path.join(os.tmpdir(), 'native-desktop-'));
+const cwd = await mkdtemp(path.join(os.tmpdir(), 'native-session-'));
 const debugFile = path.join(cwd, 'debug.log');
-const installed = await installedCertificate();
-const settings = installed ? { env: { NODE_EXTRA_CA_CERTS: certificateFiles().trust } } : {};
+const trustFile = certificateFiles().trust;
+const installed = await trustedCertificate(
+  await readFile(trustFile, 'utf8').catch(() => undefined),
+);
+const settings = installed ? { env: { NODE_EXTRA_CA_CERTS: trustFile } } : {};
 const settingsFile = path.join(cwd, 'settings.json');
 await writeFile(settingsFile, JSON.stringify(settings), { mode: 0o600 });
 const marker = 'DESKTOP_WORKER_OK';
@@ -112,10 +117,14 @@ const child = spawn(
   {
     cwd,
     env: isolatedEnvironment({
-      // What the desktop app gives every session it starts.
-      CLAUDE_CODE_ENTRYPOINT: 'claude-desktop',
-      ANTHROPIC_BASE_URL: 'https://api.anthropic.com',
-      NODE_USE_SYSTEM_CA: '1',
+      // What the desktop app gives every session it starts; a print run is served on request.
+      ...(desktop
+        ? {
+            CLAUDE_CODE_ENTRYPOINT: 'claude-desktop',
+            ANTHROPIC_BASE_URL: 'https://api.anthropic.com',
+            NODE_USE_SYSTEM_CA: '1',
+          }
+        : { MULTI_SERVE: '1' }),
       USERPROFILE: process.env.USERPROFILE,
       HOME: process.env.HOME,
       MULTI_NATIVE_TRACE: '1',
@@ -178,11 +187,17 @@ if (installed) {
     'no Claude request reached the gateway through the front door',
   );
   assert.match(output, /proxy=\[\|\]/, 'a Bash command saw the front door settings');
-  console.log('PASS: desktop session served: OpenAI worker, front door, Bash without the proxy.');
-} else {
-  assert.match(debug, /Remote Control is off/, 'no notice that Remote Control is off');
   console.log(
-    'PASS: desktop session served through ANTHROPIC_BASE_URL. Run /multi-core:setup (it installs the front door certificate) and run this again to check the front door.',
+    `PASS: ${desktop ? 'desktop' : 'terminal'} session served: OpenAI worker, front door, Bash without the proxy.`,
+  );
+} else {
+  assert.match(
+    debug,
+    /Remote Control (is off|works from your next session)/,
+    'no notice that Remote Control is off',
+  );
+  console.log(
+    `PASS: ${desktop ? 'desktop' : 'terminal'} session served through ANTHROPIC_BASE_URL; it installed the front door certificate, so run this again to check the front door.`,
   );
 }
 console.log(
