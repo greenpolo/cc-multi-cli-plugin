@@ -4,6 +4,7 @@ import type {
   MessagesRequest,
   MessagesResponse,
   RequestMessage,
+  ResponseContentBlock,
 } from '../server/messages.ts';
 import { setBounded } from '../util/bounded.ts';
 import { isRecord } from '../util/record.ts';
@@ -37,7 +38,6 @@ const maximumName = 64 - DISPLAY_TOOL_PREFIX.length;
 const maximumTools = 160;
 const maximumRows = 2048;
 const maximumSessions = 128;
-const maximumFollowUps = 2048;
 const maximumOutput = 16 * 1024;
 const maximumInputValue = 2000;
 const maximumInputKeys = 32;
@@ -50,7 +50,7 @@ const issuedId = /^toolu_multi_[a-f0-9]{32}$/;
 const reminderOnly = /^(?:\s*<system-reminder>[\s\S]*?<\/system-reminder>\s*)*$/;
 
 /**
- * The follow-up text when a reply deferred none; a turn's last message must say
+ * The last step's text when a run ended on its rows; a turn's last message must say
  * something, or the engine asks the model again for visible output.
  */
 export const followUpFallback = 'Native run finished.';
@@ -84,27 +84,13 @@ export type DisplayToolUse = {
 };
 
 type IssuedRow = { session: string; id: string; output: string; isError: boolean };
-/**
- * A reply's deferred text and the context its rows were written over: the
- * follow-up is the turn's last response, which Claude Code reads the window's fill from.
- */
-type FollowUp = { text: string; usage?: MessagesResponse['usage'] };
-/** The session, worker and provider a reply with rows was written for. */
-export type FollowUpOwner = { scope: string; provider: string };
-/** A reply's deferred text, bound to its owner and to the rows that reply wrote. */
-type PendingFollowUp = FollowUp & {
-  owner: FollowUpOwner;
-  session: string;
-  response: string;
-  rows: ReadonlySet<string>;
-};
 
 /** A follow-up request names rows another session, worker or provider's reply wrote. */
 export class FollowUpRefused extends Error {}
 /** Neither the gateway nor the harness record holds the reply those rows belong to. */
 export class FollowUpUnavailable extends Error {}
 
-const refusedFollowUp =
+export const refusedFollowUp =
   "Display row results belong to another session or worker's reply; its answer is not returned here.";
 export const unavailableFollowUp =
   'The answer of the reply these display rows belong to is no longer available (the gateway ' +
@@ -119,6 +105,86 @@ function displayName(native: unknown): string | undefined {
 
 export function isDisplayTool(name: unknown): boolean {
   return typeof name === 'string' && name.startsWith(DISPLAY_TOOL_PREFIX);
+}
+
+/**
+ * One Claude Code reply of a native run: its blocks in order, and the display
+ * rows among them, which the engine answers before it asks for the next step.
+ */
+export type ReplyStep = { blocks: ResponseContentBlock[]; rows: string[] };
+
+/** A display row this gateway wrote into a native run's reply. */
+export function isDisplayRow(
+  block: ResponseContentBlock,
+): block is Extract<ResponseContentBlock, { type: 'tool_use' }> {
+  return block.type === 'tool_use' && isDisplayTool(block.name) && issuedId.test(block.id);
+}
+
+/**
+ * How a native run's reply reaches Claude Code: as Claude's own turn would, one
+ * reply per step, each ending after its display rows. A step ends where visible
+ * content follows rows; rows back to back share one step, and blank text between
+ * rows is not shown. A run that ends on its rows gets a last step that only says
+ * it finished. `server/steps.ts` cuts a live run the same way.
+ */
+export function replySteps(content: readonly ResponseContentBlock[]): ReplyStep[] {
+  const steps: ReplyStep[] = [];
+  let current: ReplyStep = { blocks: [], rows: [] };
+  steps.push(current);
+  for (const block of content) {
+    if (isDisplayRow(block)) {
+      current.blocks.push(block);
+      current.rows.push(block.id);
+    } else if (!current.rows.length) {
+      current.blocks.push(block);
+    } else if (!(block.type === 'text' && !block.text.trim())) {
+      current = { blocks: [block], rows: [] };
+      steps.push(current);
+    }
+  }
+  if (current.rows.length) {
+    steps.push({ blocks: [{ type: 'text', text: followUpFallback }], rows: [] });
+  }
+  return steps;
+}
+
+/** The text of a step's blocks, joined. */
+export function stepText(step: ReplyStep | undefined): string {
+  return (step?.blocks ?? [])
+    .flatMap((block) => (block.type === 'text' ? [block.text] : []))
+    .join('');
+}
+
+/** The step whose rows `ids` answer: every id is one of that step's rows. */
+function answeredStep(steps: readonly ReplyStep[], ids: readonly string[]): number {
+  if (!ids.length) {
+    return -1;
+  }
+  return steps.findIndex((step) => ids.every((id) => step.rows.includes(id)));
+}
+
+/**
+ * The rest of a run a harness's durable record holds after the step `ids`
+ * answer, for a gateway that no longer runs it (a restart): its text alone, since
+ * the tokens of its rows died with the gateway that issued them.
+ */
+export function recordedRest(
+  response: MessagesResponse | undefined,
+  ids: readonly string[],
+): { text: string; usage: MessagesResponse['usage'] } | undefined {
+  if (!response) {
+    return undefined;
+  }
+  const steps = replySteps(response.content);
+  const answered = answeredStep(steps, ids);
+  if (answered < 0) {
+    return undefined;
+  }
+  const text = steps
+    .slice(answered + 1)
+    .map((step) => stepText(step))
+    .join('');
+  return { text: text.trim() ? text : followUpFallback, usage: response.usage };
 }
 
 /** Tool rules naming display tools restrict nothing native; mappers drop them. */
@@ -366,9 +432,6 @@ export class DisplayRows {
   /** The names each session's mod acknowledged: another session registered nothing of these. */
   private readonly registered = new Map<string, Set<string>>();
   private readonly rows = new Map<string, IssuedRow>();
-  /** The pending reply of each scope, and which scope wrote each of its rows. */
-  private readonly followUps = new Map<string, PendingFollowUp>();
-  private readonly rowOwners = new Map<string, string>();
   private revision = 0;
 
   /** Offers native tool names to the mod; a name it cannot register is ignored. */
@@ -443,78 +506,11 @@ export class DisplayRows {
     return { output: row.output, isError: row.isError };
   }
 
-  /**
-   * Holds a reply's deferred text for the request that answers its rows. It is
-   * the scope's pending reply, replacing the one before it, and only that scope
-   * and provider may read it (see `followUp`).
-   */
-  rememberFollowUp(
-    owner: FollowUpOwner,
-    reply: { id: string; rows: readonly string[]; text: string; usage?: MessagesResponse['usage'] },
-  ) {
-    this.dropFollowUp(owner.scope);
-    this.followUps.set(owner.scope, {
-      owner: { ...owner },
-      session: sessionOf(owner.scope),
-      response: reply.id,
-      rows: new Set(reply.rows),
-      text: reply.text,
-      ...(reply.usage ? { usage: reply.usage } : {}),
-    });
-    for (const id of reply.rows) {
-      this.rowOwners.set(id, owner.scope);
-    }
-    while (this.followUps.size > maximumFollowUps) {
-      this.dropFollowUp(this.followUps.keys().next().value as string);
-    }
-  }
-
-  /**
-   * The pending reply every one of `ids` belongs to, for its own scope and
-   * provider; undefined when this gateway holds none of them (a restart or an
-   * eviction), so the caller can consult the harness record. Rows of another
-   * scope, another provider, or of more than the pending reply are refused.
-   */
-  followUp(owner: FollowUpOwner, ids: readonly string[]): FollowUp | undefined {
-    const scopes = ids.map((id) => this.rowOwners.get(id));
-    if (scopes.every((scope) => scope === undefined)) {
-      return undefined;
-    }
-    const pending = this.followUps.get(owner.scope);
-    if (
-      !pending ||
-      pending.owner.provider !== owner.provider ||
-      scopes.some((scope) => scope !== owner.scope) ||
-      ids.some((id) => !pending.rows.has(id))
-    ) {
-      throw new FollowUpRefused(refusedFollowUp);
-    }
-    return { text: pending.text, ...(pending.usage ? { usage: pending.usage } : {}) };
-  }
-
-  private dropFollowUp(scope: string) {
-    const pending = this.followUps.get(scope);
-    if (!pending) {
-      return;
-    }
-    this.followUps.delete(scope);
-    for (const id of pending.rows) {
-      if (this.rowOwners.get(id) === scope) {
-        this.rowOwners.delete(id);
-      }
-    }
-  }
-
   forgetSession(session: string) {
     this.registered.delete(session);
     for (const [token, row] of this.rows) {
       if (row.session === session) {
         this.rows.delete(token);
-      }
-    }
-    for (const [scope, pending] of this.followUps) {
-      if (pending.session === session) {
-        this.dropFollowUp(scope);
       }
     }
   }
@@ -528,29 +524,6 @@ function sessionOf(scope: string): string {
   } catch {
     return scope;
   }
-}
-
-/**
- * A reply's deferred text from a harness's durable record of it: only when that
- * reply wrote every one of `ids` and held text back. The record belongs to one
- * session and worker, so it answers only their own rows.
- */
-export function recordedFollowUp(
-  response: MessagesResponse | undefined,
-  ids: readonly string[],
-): FollowUp | undefined {
-  if (!response || typeof response.multi_followup !== 'string' || !ids.length) {
-    return undefined;
-  }
-  const rows = new Set(
-    response.content.flatMap((block) =>
-      block.type === 'tool_use' && isDisplayTool(block.name) ? [block.id] : [],
-    ),
-  );
-  if (ids.some((id) => !rows.has(id))) {
-    return undefined;
-  }
-  return { text: response.multi_followup, usage: response.usage };
 }
 
 /**
@@ -687,7 +660,17 @@ function withoutRows(message: RequestMessage, rows: ReadonlySet<string>): Reques
         !(block.type === 'tool_result' && rows.has(String(block.tool_use_id))),
     )
     .map(scrubbed);
-  return { ...message, content: kept };
+  // The turn between two steps of one native run held only the rows' results and
+  // Claude Code's reminders: without the results it goes, so the steps close up
+  // into the one assistant turn the harness recorded.
+  const betweenSteps =
+    message.role === 'user' &&
+    content.some((block) => block.type === 'tool_result' && rows.has(String(block.tool_use_id))) &&
+    kept.every(
+      (block) =>
+        block.type === 'text' && typeof block.text === 'string' && reminderOnly.test(block.text),
+    );
+  return { ...message, content: betweenSteps ? [] : kept };
 }
 
 function asBlocks(content: RequestMessage['content']): ContentBlock[] {

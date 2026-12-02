@@ -182,9 +182,10 @@ sits in the transcript of the `/model` session or worker that ran it. Display to
 are never model tools: they register in the engine lazily, only when a harness
 prompt, worker, or step needs them, and the gateway strips them (and their
 `tool_reference` blocks) from every provider's tools and history. The mod defers
-them and refuses any call without an issued token, and the
-gateway answers the engine's follow-up request with the reply's remaining text
-without a native run. Nothing is replayed or re-executed. Cursor supports Auto, Plan, and Bypass. Antigravity uses its native CLI
+them and refuses any call without an issued token. The run reaches Claude Code
+step by step, as Claude's own turn does (`server/steps.ts`): each reply ends after
+its rows once more text follows, and the engine's next request streams the same run
+on, without a native run of its own. Nothing is replayed or re-executed. Cursor supports Auto, Plan, and Bypass. Antigravity uses its native CLI
 with Claude policy enforcement at the prompt boundary. Grok carries the same
 policy in its own run arguments, and each announced toolset is checked against
 it because an unknown removal is accepted and ignored by that CLI. Antigravity

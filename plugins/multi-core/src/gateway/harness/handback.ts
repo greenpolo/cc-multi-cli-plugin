@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { wellFormed } from '../mod/display-rows.ts';
+import { replySteps, stepText, wellFormed } from '../mod/display-rows.ts';
 import type {
   ContentBlock,
   Emit,
@@ -143,14 +143,8 @@ export function recordedReport(response: MessagesResponse | undefined): string |
   if (!response) {
     return undefined;
   }
-  // With rows, only the deferred follow-up is the worker's final answer.
-  const text =
-    response.multi_followup ??
-    response.content
-      .filter((block) => block.type === 'text')
-      .map((block) => block.text)
-      .join('');
-  return text || fallback;
+  // As a Claude worker hands back its last message, a native run hands back its last step.
+  return stepText(replySteps(response.content).at(-1)) || fallback;
 }
 
 export function withHandback(response: MessagesResponse, report: string): MessagesResponse {
