@@ -8,6 +8,7 @@ import { mkdir, readFile, rm, rmdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { atomicWriteFile } from '../gateway/util/atomic-write.ts';
+import { isRecord } from '../gateway/util/record.ts';
 import { lockStateFile } from '../gateway/util/state-lock.ts';
 
 const begin = '# >>> multi-cli >>>';
@@ -406,8 +407,42 @@ async function removeHookEntry(file: string): Promise<boolean> {
 }
 
 /**
+ * Remove the tool relay (`claude_code`, pointing at this plugin's `claude-tools/relay.ts`)
+ * from agy's global MCP servers; a server of that name that is not Multi's stays.
+ */
+async function removeAntigravityToolRelay(home = os.homedir()): Promise<boolean> {
+  const file = path.join(home, '.gemini', 'config', 'mcp_config.json');
+  let config: unknown;
+  try {
+    config = JSON.parse(await readFile(file, 'utf8'));
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+      return false;
+    }
+    throw error;
+  }
+  const servers = isRecord(config) && isRecord(config.mcpServers) ? config.mcpServers : undefined;
+  const relay = servers?.claude_code;
+  if (
+    !isRecord(config) ||
+    !servers ||
+    !isRecord(relay) ||
+    !Array.isArray(relay.args) ||
+    !relay.args.some((arg) => typeof arg === 'string' && /claude-tools[\\/]relay\.ts$/.test(arg))
+  ) {
+    return false;
+  }
+  const { claude_code: _relay, ...rest } = servers;
+  await atomicWriteFile(file, `${JSON.stringify({ ...config, mcpServers: rest }, null, 2)}\n`, {
+    mode: 0o600,
+    platform: process.platform,
+  });
+  return true;
+}
+
+/**
  * Take back everything Multi wrote outside the plugin: Claude's settings entries, the
- * certificate, Antigravity's hook, an earlier release's launch command, and the state.
+ * certificate, Antigravity's hook and tool relay, an earlier release's launch command, and the state.
  * Provider logins stay with their providers. Returns what could not be undone, one line each.
  */
 export async function uninstall(directory = installationDirectory()): Promise<string[]> {
@@ -424,6 +459,7 @@ export async function uninstall(directory = installationDirectory()): Promise<st
   const changes = state.settings ?? { settingsFile: claudeSettingsFile() };
   await attempt(`Claude settings (${changes.settingsFile})`, () => restoreClaudeSettings(changes));
   await attempt('Antigravity hook', () => removeAntigravityHook());
+  await attempt('Antigravity tool relay', () => removeAntigravityToolRelay());
   await rm(path.join(directory, 'front-door'), { recursive: true, force: true });
   await rm(path.join(directory, 'state.json'), { force: true });
   await rmdir(directory).catch(() => undefined);

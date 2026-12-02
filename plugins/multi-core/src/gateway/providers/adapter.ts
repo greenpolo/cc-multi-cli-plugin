@@ -41,6 +41,11 @@ export interface ConnectedProvider {
   /** `harness` providers: what runs a request, and the native tool names it can announce. */
   harness?: NativeHarness & { close(): Promise<void> };
   displayTools?: readonly string[];
+  /**
+   * `harness` providers: the CLI reaches the tool bridge (its config runs the relay), so
+   * its runs are offered Claude Code's own tools (`claude-tools/offer.ts`).
+   */
+  claudeTools?: boolean;
   /** `direct` providers: turn one Claude request into the provider's own. */
   prepare?(input: ProviderRequestInput, model: string): PreparedRequest;
   /** `harness` providers: extra judgement of Claude's tool rules; throws to refuse. */

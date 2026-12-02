@@ -2,6 +2,7 @@
 
 import { timingSafeEqual } from 'node:crypto';
 import type http from 'node:http';
+import type { ToolAnswer } from '../claude-tools/offer.ts';
 import type { NativeHarness } from '../harness/native-harness.ts';
 import { MOD_KEY_HEADER, type ModSessionKeys } from '../mod/keys.ts';
 import type { PermissionContext } from '../providers/mode-hook.ts';
@@ -66,6 +67,8 @@ export interface ProviderRequest {
   agentId?: string;
   identity: ReturnType<typeof requestIdentity>;
   permissionContext?: PermissionContext;
+  /** Claude Code's results for the tools a native run called, on the request that brings them. */
+  toolAnswers?: ReadonlyMap<string, ToolAnswer>;
   emit: TerminalEmit;
   startStream: () => void;
   /** Arms the non-streamed keepalive before a slow upstream wait; a stream needs none. */

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
+import type { OfferedTools } from '../claude-tools/offer.ts';
 import type { PermissionContext } from '../providers/mode-hook.ts';
 import type { Emit, MessagesRequest, MessagesResponse } from '../server/messages.ts';
 import { abortGraceMs } from '../util/settle.ts';
@@ -55,6 +56,8 @@ export type CliTurn<Selection> = {
   identity: string;
   key: string;
   observe?: NativeProgressObserver;
+  /** Claude Code tools the CLI may call in this turn, through the tool bridge. */
+  tools?: OfferedTools;
 };
 
 export type CliHarnessOptions<Saved extends HarnessSessionBase> = {
@@ -135,6 +138,7 @@ export abstract class CliHarness<Saved extends HarnessSessionBase, Selection> {
     emit?: Emit,
     context?: PermissionContext,
     observe?: NativeProgressObserver,
+    tools?: OfferedTools,
   ): Promise<MessagesResponse> {
     if (this.closed) {
       throw new Error(`${this.tag} harness is closed`);
@@ -158,7 +162,16 @@ export abstract class CliHarness<Saved extends HarnessSessionBase, Selection> {
         compaction: context.compaction,
       },
     ]);
-    const turn: CliTurn<Selection> = { body, context, selection, cwd, identity, key, observe };
+    const turn: CliTurn<Selection> = {
+      body,
+      context,
+      selection,
+      cwd,
+      identity,
+      key,
+      observe,
+      tools,
+    };
     let exchange = this.exchanges.get(key);
     if (!exchange) {
       exchange = this.exchanges.start(key, (started, forward) =>

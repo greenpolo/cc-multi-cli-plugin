@@ -14,6 +14,7 @@ import {
   displayFollowUp,
   FollowUpRefused,
   FollowUpUnavailable,
+  toolCallAnswers,
   withoutDisplayTools,
 } from '../mod/display-rows.ts';
 import { harnessProvider } from '../providers/provider.ts';
@@ -94,12 +95,14 @@ export function displayRowsRemoved(
   const deliverHandback = Boolean(harness && handbackOffered(request.body));
   const handbackKind = harness ? handbackRequestKind(request.body) : undefined;
   const followUp = url.pathname === '/v1/messages' ? displayFollowUp(request.body) : undefined;
-  const withoutRows = withoutDisplayTools(request.body);
+  // What Claude Code answered the Claude Code tools a native run called, for that run.
+  const answers = followUp ? toolCallAnswers(request.body) : undefined;
+  const withoutRows = withoutDisplayTools(request.body, { calls: Boolean(harness) });
   const body = harness
     ? withoutPlanApprovalCalls(withoutHarnessHandback(withoutRows))
     : withoutRows;
   const raw = body === request.body ? request.raw : Buffer.from(JSON.stringify(body));
-  return { body, raw, followUp, deliverHandback, handbackKind };
+  return { body, raw, followUp, answers, deliverHandback, handbackKind };
 }
 
 export function emitTerminal(emit: TerminalEmit, response: ServedReply): void {

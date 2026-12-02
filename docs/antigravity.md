@@ -127,6 +127,26 @@ at most 20 seconds. The hook also honours an older Multi's per-run environment v
 so a session still running an earlier release keeps its rules. Every agy closes with its session's gateway. The prompt cache is held on Google's
 side, so a replacement keeps it.
 
+## Claude subagents from a Gemini session
+
+With Gemini selected in `/model`, the model can call Claude Code's own Agent tool, so a
+Gemini main agent can hand work to a Claude subagent (`model: sonnet`), or to any other
+model the Agent tool lists. `agy` sees the tool as `mcp_claude_code_Agent`, with Claude
+Code's own description and agent types. When Gemini calls it, Claude Code runs the
+subagent as it would for Claude: the Agent row, the subagent's transcript, background
+runs, your permission mode and Esc all work the same, and the subagent's report returns
+to Gemini, which carries on. A call without `model` runs on the session's model, as in
+Claude.
+
+Nothing is installed in `agy` beyond one entry: every session adds an MCP server named
+`claude_code` to `~/.gemini/config/mcp_config.json`, next to your own servers, which
+starts a small relay from this plugin. The relay offers the tool only inside a run Multi
+started; in `agy` used on its own it offers nothing. agy starts the relay once and keeps it while it
+stays open; before each turn the gateway names that turn's run in a file the relay reads
+(`MULTI_TOOLS_RUN_FILE`). `/multi-core:uninstall` removes the
+entry. Only `Agent` is offered. Antigravity workers get no Agent tool, as Claude's own
+subagents get none.
+
 ## Continuation, caching and failures
 
 State is isolated by Claude session, worker, provider, and canonical workspace.
@@ -181,7 +201,8 @@ root on every run, custom agent or not; agy has no switch to stop it.
 | --- | --- | --- |
 | Linux, macOS and Windows | `~/.gemini/config/hooks.json` | `~/.gemini/antigravity-cli/settings.json` |
 
-Custom agent bodies go in `~/.gemini/config/agents/multi-<hash>/` on every OS.
+Custom agent bodies go in `~/.gemini/config/agents/multi-<hash>/` on every OS, and the
+tool relay's entry in `~/.gemini/config/mcp_config.json`.
 
 On Windows `~` is `%USERPROFILE%`. Earlier releases wrote the hook under
 `%LOCALAPPDATA%\gemini`, which `agy` does not read, so on Windows no Claude rule
@@ -196,7 +217,8 @@ update, a moved checkout or a changed Node install. `/multi-core:uninstall` remo
 The CLI accepts text and native automatic tools. Images, documents, forced tool
 choices, strict output schemas, and stop sequences are unsupported. Native
 compaction is owned by `agy`; Claude compaction summaries run with all mapped
-native tools denied and preserve native history. Claude's tool, skill, MCP and agent
-catalogues are left out of the prompt, since agy cannot call them. Native counters and local prompt
+native tools denied and preserve native history. Claude's tool, skill and MCP
+catalogues are left out of the prompt, since agy cannot call them; the agent types stay
+where the Agent tool is offered. Native counters and local prompt
 estimates are reported separately.
 

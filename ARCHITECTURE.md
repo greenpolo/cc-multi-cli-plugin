@@ -47,6 +47,7 @@ Inside core, `src/gateway/` groups its files by job:
 | `providers/` | Provider manifests and adapters, agent definitions and the worker model catalog, and the permission record and settings readers. |
 | `direct/` | Translation for providers whose models Claude Code drives (Responses, conversation, tools, token estimates). |
 | `harness/` | The shared runtime of the CLI and SDK harnesses: session store, exchanges, process runner, progress, responses, notices. |
+| `claude-tools/` | The tool bridge: Claude Code's own tools offered to a native CLI, and the relay a CLI starts to reach them. |
 | `util/` | Helpers with no Multi logic in them. |
 
 ```text
@@ -166,6 +167,41 @@ agent; Cursor and Grok keep their own prompt. A built-in type keeps the CLI's ow
 as Claude keeps its default. Effort is never part of a model name: a worker runs at the
 effort Claude Code sends for it (the Agent call's `effort`, else the session's), which
 Multi passes through untouched and the provider validates.
+
+## Claude Code tools in a native CLI
+
+A native CLI runs its own tools, so the model in it cannot call Claude Code's. The tool
+bridge (`gateway/claude-tools/`) offers it the few it has no equivalent of; today that is
+`Agent`, so a Gemini main agent can spawn Claude (or any provider's) subagents. It uses
+the one extension point every CLI has, an MCP server in the CLI's own config, and needs
+no plugin on the CLI's side:
+
+1. A provider whose adapter sets `claudeTools` points its CLI's MCP config at the relay
+   (`claude-tools/relay.ts`), a stdio process that holds no tool and no state.
+2. For each native run, the gateway takes the offered tools from the tool list Claude Code
+   sent with the request (name, description and schema as Claude Code declares them, and
+   only what its rules grant), opens an offer under a random token, and hands the harness
+   two environment variables for the CLI (`MULTI_TOOLS_URL`, `MULTI_TOOLS_RUN`). The relay
+   the CLI starts inherits them and forwards each MCP message to `/multi/tools`. Without
+   them (the CLI used on its own) the relay offers nothing.
+3. A `tools/call` is not run by the gateway. `StepRun.call` writes a real tool use into the
+   run's reply and ends the step (calls made together share one, as parallel tool uses
+   do). Claude Code runs the tool as its own: its row, its permission prompt, its hooks,
+   its subagent transcript. The request that answers the step carries the result, which
+   `StepRun.answer` returns to the waiting MCP call, and the run streams on.
+
+The CLI keeps running while Claude Code works, so a run waits for as long as the tool
+takes; a turn that ends meanwhile (Esc) stops the run through the mod's `turn.complete`,
+as between any two steps. An Agent call naming a provider's model is normalized as one
+from any other model is (`worker-models.ts`). The tool uses are real, so they stay in
+Claude's history for Claude and direct providers; a harness request has them removed with
+the display rows, because the CLI's own record already holds each call and its result. A
+worker or a compaction turn is sent no `Agent` tool and is offered nothing. After a
+gateway restart a pending call cannot be answered, and the request that brings its result
+is refused with the follow-up error.
+
+Only Antigravity is wired today. Cursor and Grok take MCP servers from their own config
+too, so wiring one is an entry in its folder; core does not change.
 
 ## Execution contracts per provider
 
@@ -351,7 +387,7 @@ features requested by the maintainer.
 - Keep authentication, model catalogs, and native state with each provider.
 - Keep shared Claude protocol types and cross-provider helpers in `gateway/`.
 - Providers import core only through `src/kit/`; core imports no provider code.
-- Never replay observed external tool events as Claude tool calls.
+- Never replay observed external tool events as Claude tool calls; a CLI's own call to an offered Claude Code tool is run by Claude Code, never by the gateway.
 - Apply Claude permission mode and explicit capability restrictions at prompt boundaries.
 - Propagate cancellation and expose progress, completion, and failure.
 - Fail on ambiguous ownership or unknown models; never refuse a native run over its permission mode or an unenforceable Claude setting.

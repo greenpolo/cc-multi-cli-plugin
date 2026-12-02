@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
+import { TOOLS_RUN, TOOLS_RUN_FILE, TOOLS_URL } from '../../multi-core/src/kit/harness.ts';
 import {
   atomicWriteFile,
   executableInvocation,
@@ -36,6 +37,11 @@ export interface AntigravityProcessSpec {
   agent?: string;
   /** Resume this conversation; without it agy starts a new one in a new project. */
   conversation?: string;
+  /**
+   * The gateway's tool bridge, when Claude Code offers this conversation its tools: the
+   * relay agy starts once reaches it, for whichever run `runFile` names at the time.
+   */
+  toolsUrl?: string;
 }
 
 /** The rules Multi's hook enforces for the turn agy is running now. */
@@ -73,6 +79,7 @@ export class AntigravityProcess {
   conversationId: string | undefined;
   private readonly platform: NodeJS.Platform;
   private readonly policyFile: string;
+  private readonly runFile: string;
   private readonly child: ChildProcess;
   private readonly decoder = new StringDecoder('utf8');
   private buffer = '';
@@ -101,10 +108,13 @@ export class AntigravityProcess {
     this.conversationId = spec.conversation;
     this.platform = options.platform ?? process.platform;
     this.policyFile = options.policyFile;
+    this.runFile = runFileOf(options.policyFile);
     const env = antigravityEnvironment({
       ...options.env,
       MULTI_ANTIGRAVITY_POLICY: options.policyFile,
+      ...(spec.toolsUrl ? { [TOOLS_URL]: spec.toolsUrl, [TOOLS_RUN_FILE]: this.runFile } : {}),
     });
+    delete env[TOOLS_RUN];
     const invocation = executableInvocation(
       resolveExecutable('agy', {
         platform: this.platform,
@@ -203,6 +213,8 @@ export class AntigravityProcess {
     policy: AntigravityTurnPolicy;
     signal: AbortSignal;
     onEvent?: (event: AntigravityStreamEvent) => void;
+    /** The tool bridge's token for this run; without one the relay offers nothing. */
+    toolRun?: string;
   }): Promise<AntigravityRunResult> {
     if (this.busy) {
       throw new AntigravityCliError('Antigravity is already running a turn', 'parse');
@@ -211,6 +223,9 @@ export class AntigravityProcess {
     this.starting = true;
     try {
       await writePolicy(this.policyFile, options.policy, this.platform);
+      if (this.spec.toolsUrl) {
+        await writeRun(this.runFile, options.toolRun, this.platform);
+      }
     } finally {
       this.starting = false;
     }
@@ -253,9 +268,13 @@ export class AntigravityProcess {
       await this.settled();
       clearTimeout(timer);
     }
-    await rm(this.policyFile, { force: true }).catch(() => {
-      // A leftover policy file is inert: no agy reads it once its process is gone.
-    });
+    await Promise.all(
+      [this.policyFile, this.runFile].map((file) =>
+        rm(file, { force: true }).catch(() => {
+          // A leftover file is inert: no agy reads it once its process is gone.
+        }),
+      ),
+    );
   }
 
   /**
@@ -438,6 +457,15 @@ export class AntigravityProcess {
   }
 }
 
+function runFileOf(policyFile: string): string {
+  return policyFile.replace(/\.json$/, '.run');
+}
+
+async function writeRun(file: string, run: string | undefined, platform: NodeJS.Platform) {
+  await mkdir(path.dirname(file), { recursive: true });
+  await atomicWriteFile(file, run ?? '', { mode: 0o600, platform });
+}
+
 function systemCode(error: unknown): string | undefined {
   return error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
     ? error.code
@@ -506,6 +534,7 @@ export class AntigravityProcesses {
     identity: string,
     spec: AntigravityProcessSpec,
     signal: AbortSignal,
+    toolRun?: string,
   ): Promise<AntigravityProcess> {
     if (this.closed) {
       throw new AntigravityCliError('Antigravity processes are closed', 'spawn');
@@ -526,9 +555,14 @@ export class AntigravityProcesses {
     if (this.closed) {
       throw new AntigravityCliError('Antigravity processes are closed', 'spawn');
     }
+    const policyFile = path.join(this.policyDirectory, `${randomUUID()}.json`);
+    // agy may list its MCP tools as it starts, before the first turn is sent.
+    if (spec.toolsUrl) {
+      await writeRun(runFileOf(policyFile), toolRun, this.platform);
+    }
     const started = new AntigravityProcess(spec, {
       identity,
-      policyFile: path.join(this.policyDirectory, `${randomUUID()}.json`),
+      policyFile,
       platform: this.platform,
     });
     this.processes.set(identity, started);
@@ -595,6 +629,8 @@ function fits(agy: AntigravityProcess, spec: AntigravityProcessSpec) {
     started.model === spec.model &&
     started.effort === spec.effort &&
     started.agent === spec.agent &&
-    agy.conversationId === spec.conversation
+    agy.conversationId === spec.conversation &&
+    // A turn offered no tools (a compaction summary) runs in an agy that has the relay.
+    (spec.toolsUrl === undefined || started.toolsUrl === spec.toolsUrl)
   );
 }

@@ -8,6 +8,15 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 
 Multi starts with plain `claude`: install the plugins, run `/reload-plugins`, and it works. The `claude-multi` launcher is gone.
 
+- **A Gemini main agent can spawn Claude subagents.** With an Antigravity model in
+  `/model`, Gemini can call Claude Code's own Agent tool. Claude Code runs the subagent
+  as it does for Claude (its row, transcript, permissions, background runs and Esc), on
+  the model the call names (`sonnet`, or any provider's), and the report returns to
+  Gemini mid-run. It works through a small tool bridge in core rather than an Antigravity
+  plugin: every session adds one MCP server entry (`claude_code`) to
+  `~/.gemini/config/mcp_config.json`, which offers the tool only inside a Multi run and
+  which `/multi-core:uninstall` removes. Only `Agent` is offered, and only Antigravity is
+  wired.
 - **Antigravity stays open between turns.** Each conversation (the `/model` session or a
   Gemini worker) now keeps one `agy` running in its streaming input mode instead of
   starting `agy -p` for every turn, so agy's own slash commands, such as `/plan`, work on
@@ -17,7 +26,8 @@ Multi starts with plain `claude`: install the plugins, run `/reload-plugins`, an
   session. Permission mode changes, Plan included, need no restart: the agy hook reads
   each turn's rules from a file the gateway rewrites. Plan turns use agy's `/plan`
   command instead of `--mode plan`. A turn agy reports as failed also restarts it, and its
-  tokens are no longer charged to the next turn.
+  tokens are no longer charged to the next turn. The Agent tool bridge follows each turn
+  through a file too, so the relay agy started once serves every run.
 - **Plan mode with Gemini, the native way on both sides.** In Plan, Gemini plans with
   agy's own `/plan` and writes its implementation plan, and you approve it in Claude's own
   plan menu (Ctrl+G edits it): approving switches the mode and Gemini builds from its
