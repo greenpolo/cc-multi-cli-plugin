@@ -68,7 +68,7 @@ async function turn(
   policy: AntigravityTurnPolicy,
   signal = AbortSignal.timeout(180_000),
 ) {
-  const agy = await pool.acquire(identity, spec);
+  const agy = await pool.acquire(identity, spec, signal);
   const events: AntigravityStreamEvent[] = [];
   try {
     const { result } = await agy.run({ text, policy, signal, onEvent: (e) => events.push(e) });

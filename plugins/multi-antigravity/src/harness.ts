@@ -274,13 +274,16 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
         ...(session.saved.conversationId ? { conversation: session.saved.conversationId } : {}),
       };
       const watch = this.observeTurn?.(spec);
-      const agy = await this.processes.acquire(turn.identity, spec);
+      const agy = await this.processes.acquire(turn.identity, spec, signal);
+      const plan = policy.plan && context.compaction === undefined;
       let outcome: Awaited<ReturnType<typeof agy.run>>;
+      let failed = true;
       try {
         outcome = await settleOrAbort(
           agy.run({
-            // agy's own plan mode, on this turn only; Multi's hook keeps it read-only.
-            text: policy.plan ? `/plan ${prepared.prompt}` : prepared.prompt,
+            // agy's own plan mode, on this turn only; Multi's hook keeps it read-only. A
+            // compaction summary is not a plan, whatever mode the session is in.
+            text: plan ? `/plan ${prepared.prompt}` : prepared.prompt,
             policy: {
               denied: runPolicy.nativeDenied,
               allowed: runPolicy.nativeAllowed,
@@ -315,20 +318,18 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
           signal,
           'Antigravity native run',
         );
+        failed = outcome.result.status !== 'SUCCESS';
       } finally {
-        this.processes.release(agy);
+        this.processes.release(agy, { failed });
+        // The save the turn's start fired settles before any other save of this session.
+        await initSave;
       }
-      await initSave;
       const result = outcome.result;
       appendDiagnostics(response, result, outcome.stderr);
       if (result.status !== 'SUCCESS') {
-        session.saved.conversationId = result.conversation_id;
-        // A failed run may still have executed steps. Keep the interruption flag so a retry
-        // tells the native conversation what may already have happened.
-        session.saved.interrupted =
-          initConversationId !== undefined || streamed.length > 0 || calls.count > 0;
-        await this.store.save(session);
-        throw new AntigravityProviderError(result.error ?? `Antigravity run ${result.status}`);
+        await this.recordFailure(session, result, {
+          started: initConversationId !== undefined || streamed.length > 0 || calls.count > 0,
+        });
       }
       return await this.commit(session, response, result, exchange, key, model, {
         streamed,
@@ -348,6 +349,25 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
       }
       throw error;
     }
+  }
+
+  /** agy reported the turn as failed: what it may have done is recorded, then it fails. */
+  private async recordFailure(
+    session: Session,
+    result: AntigravityResult,
+    { started }: { started: boolean },
+  ): Promise<never> {
+    session.saved.conversationId = result.conversation_id;
+    // A failed run may still have executed steps. Keep the interruption flag so a retry
+    // tells the native conversation what may already have happened.
+    session.saved.interrupted = started;
+    // agy's usage is cumulative for the conversation, so the failed turn's share is
+    // recorded here rather than charged to the next turn.
+    if (result.usage) {
+      session.saved.usage = result.usage;
+    }
+    await this.store.save(session);
+    throw new AntigravityProviderError(result.error ?? `Antigravity run ${result.status}`);
   }
 
   /** The turn is durable before its terminal events reach the caller. */

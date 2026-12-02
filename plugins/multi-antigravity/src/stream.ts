@@ -50,7 +50,6 @@ type InitEvent = Extract<AntigravityStreamEvent, { event: 'init' }>;
 type ActiveTurn = {
   onEvent?: (event: AntigravityStreamEvent) => void;
   initDelivered: boolean;
-  stderrStart: number;
   signal: AbortSignal;
   onAbort: () => void;
   resolve: (value: AntigravityRunResult) => void;
@@ -80,6 +79,9 @@ export class AntigravityProcess {
   private turn: ActiveTurn | undefined;
   private ended = false;
   private failure: AntigravityCliError | undefined;
+  /** A turn being set up (its policy written) or running. */
+  private starting = false;
+  private closing = false;
   readonly exited: Promise<void>;
 
   constructor(
@@ -122,8 +124,26 @@ export class AntigravityProcess {
       ...invocation.options,
     });
     this.exited = new Promise((resolve) => {
+      // A process that never started emits `error` and may never emit `close`.
+      this.child.once('error', (error) => {
+        this.fail(
+          new AntigravityCliError(`agy failed to start: ${error.message}`, 'spawn', {
+            systemCode: systemCode(error),
+          }),
+        );
+        if (this.child.pid === undefined) {
+          this.ended = true;
+          resolve();
+        }
+      });
       this.child.once('close', (exitCode, signal) => {
         this.ended = true;
+        // A last line agy wrote without a newline still counts, a terminal result above all.
+        this.buffer += this.decoder.end();
+        if (this.buffer.trim() && !this.failure) {
+          this.line(this.buffer);
+        }
+        this.buffer = '';
         // A failure already ended its turn; any turn still open saw agy exit mid-turn.
         this.finishTurn(
           new AntigravityCliError(
@@ -139,12 +159,16 @@ export class AntigravityProcess {
         resolve();
       });
     });
-    this.child.once('error', (error) => {
-      this.fail(new AntigravityCliError(`agy failed to start: ${error.message}`, 'spawn'));
-    });
-    this.child.stdin?.on('error', (error: Error) => {
-      this.fail(new AntigravityCliError(`agy stdin failed: ${error.message}`, 'spawn'));
-    });
+    for (const stream of [this.child.stdin, this.child.stdout, this.child.stderr]) {
+      stream?.on('error', (error: Error) => {
+        // Once agy is closing, a broken pipe is expected; before that agy is gone.
+        if (!this.closing) {
+          this.fail(
+            new AntigravityCliError(`agy pipe failed: ${error.message}`, 'no_terminal_result'),
+          );
+        }
+      });
+    }
     this.child.stdout?.on('data', (chunk: Buffer) => this.consume(chunk));
     this.child.stderr?.on('data', (chunk: Buffer) => {
       this.stderr = `${this.stderr}${chunk.toString('utf8')}`.slice(-maxLineBytes);
@@ -157,7 +181,7 @@ export class AntigravityProcess {
   }
 
   get busy() {
-    return this.turn !== undefined;
+    return this.starting || this.turn !== undefined;
   }
 
   /**
@@ -170,11 +194,18 @@ export class AntigravityProcess {
     signal: AbortSignal;
     onEvent?: (event: AntigravityStreamEvent) => void;
   }): Promise<AntigravityRunResult> {
-    if (this.turn) {
+    if (this.busy) {
       throw new AntigravityCliError('Antigravity is already running a turn', 'parse');
     }
     options.signal.throwIfAborted();
-    await writePolicy(this.policyFile, options.policy, this.platform);
+    this.starting = true;
+    try {
+      await writePolicy(this.policyFile, options.policy, this.platform);
+    } finally {
+      this.starting = false;
+    }
+    // Stopped while the policy was written: the turn never reaches agy.
+    options.signal.throwIfAborted();
     if (!this.alive) {
       throw (
         this.failure ??
@@ -185,13 +216,14 @@ export class AntigravityProcess {
       const turn: ActiveTurn = {
         onEvent: options.onEvent,
         initDelivered: false,
-        stderrStart: this.stderr.length,
         signal: options.signal,
         onAbort: () => this.abort(),
         resolve,
         reject,
       };
       this.turn = turn;
+      // Each turn reports only what agy wrote to stderr during it.
+      this.stderr = '';
       options.signal.addEventListener('abort', turn.onAbort, { once: true });
       // agy announces itself once per process; each later turn hears that announcement too.
       if (this.init) {
@@ -204,6 +236,7 @@ export class AntigravityProcess {
 
   /** Ends agy's input so it saves and exits; a stuck agy is killed after a grace period. */
   async close() {
+    this.closing = true;
     if (!this.ended) {
       this.child.stdin?.end();
       const timer = setTimeout(() => this.kill('SIGKILL'), closeGraceMs);
@@ -246,6 +279,12 @@ export class AntigravityProcess {
     }
     this.failure = error;
     this.finishTurn(error);
+    // Windows has no interrupt for a hidden console process: a polite taskkill does
+    // nothing, so agy is stopped at once rather than left running the stopped turn.
+    if (this.platform === 'win32') {
+      this.kill('SIGKILL');
+      return;
+    }
     this.kill('SIGINT');
     const escalate = setTimeout(() => this.kill('SIGKILL'), closeGraceMs);
     void this.exited.then(() => clearTimeout(escalate));
@@ -264,17 +303,23 @@ export class AntigravityProcess {
     while (newline >= 0 && !this.failure) {
       const line = this.buffer.slice(0, newline).replace(/\r$/, '');
       this.buffer = this.buffer.slice(newline + 1);
+      if (line.length > maxLineBytes) {
+        this.overflow();
+        return;
+      }
       this.line(line);
       newline = this.buffer.indexOf('\n');
     }
+    // Only one unfinished line is ever kept, so a long healthy session is bounded per line.
     if (this.buffer.length > maxLineBytes) {
-      this.fail(
-        new AntigravityCliError(
-          'Antigravity stdout line exceeded its safety limit',
-          'output_limit',
-        ),
-      );
+      this.overflow();
     }
+  }
+
+  private overflow() {
+    this.fail(
+      new AntigravityCliError('Antigravity stdout line exceeded its safety limit', 'output_limit'),
+    );
   }
 
   private line(line: string) {
@@ -328,6 +373,8 @@ export class AntigravityProcess {
     this.deliver({ event: 'result', result });
     const turn = this.turn;
     if (!turn) {
+      // A result nobody asked for means agy's turns and Multi's are out of step.
+      this.fail(new AntigravityCliError('agy reported a result outside a turn', 'parse'));
       return;
     }
     this.release(turn);
@@ -335,7 +382,7 @@ export class AntigravityProcess {
       result,
       exitCode: null,
       signal: null,
-      stderr: this.stderr.slice(turn.stderrStart),
+      stderr: this.stderr,
     });
   }
 
@@ -372,6 +419,12 @@ export class AntigravityProcess {
     turn.signal.removeEventListener('abort', turn.onAbort);
     this.turn = undefined;
   }
+}
+
+function systemCode(error: unknown): string | undefined {
+  return error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
+    ? error.code
+    : undefined;
 }
 
 function streamArguments(spec: AntigravityProcessSpec): string[] {
@@ -431,7 +484,11 @@ export class AntigravityProcesses {
   }
 
   /** The conversation's agy, started or restarted as `spec` requires. */
-  async acquire(identity: string, spec: AntigravityProcessSpec): Promise<AntigravityProcess> {
+  async acquire(
+    identity: string,
+    spec: AntigravityProcessSpec,
+    signal: AbortSignal,
+  ): Promise<AntigravityProcess> {
     if (this.closed) {
       throw new AntigravityCliError('Antigravity processes are closed', 'spawn');
     }
@@ -446,6 +503,11 @@ export class AntigravityProcesses {
     }
     // Never two agy processes on one conversation: the old one saves and exits first.
     await this.closing.get(identity);
+    // Closed or stopped while the old agy exited: nothing new is started.
+    signal.throwIfAborted();
+    if (this.closed) {
+      throw new AntigravityCliError('Antigravity processes are closed', 'spawn');
+    }
     const started = new AntigravityProcess(spec, {
       identity,
       policyFile: path.join(this.policyDirectory, `${randomUUID()}.json`),
@@ -456,12 +518,14 @@ export class AntigravityProcesses {
   }
 
   /** After a turn: a dead agy is dropped, a live one is closed once it has been idle long enough. */
-  release(agy: AntigravityProcess) {
+  release(agy: AntigravityProcess, { failed = false }: { failed?: boolean } = {}) {
     const { identity } = agy;
     if (this.processes.get(identity) !== agy) {
       return;
     }
-    if (!agy.alive) {
+    clearTimeout(this.idle.get(identity));
+    // A turn agy itself reported as failed is not trusted to the next one.
+    if (failed || this.closed || !agy.alive) {
       this.retire(agy);
       return;
     }
@@ -478,11 +542,16 @@ export class AntigravityProcesses {
   private retire(agy: AntigravityProcess) {
     const { identity } = agy;
     this.processes.delete(identity);
-    const closed = agy.close().finally(() => {
-      if (this.closing.get(identity) === closed) {
-        this.closing.delete(identity);
-      }
-    });
+    clearTimeout(this.idle.get(identity));
+    this.idle.delete(identity);
+    const previous = this.closing.get(identity);
+    const closed = Promise.all([previous, agy.close()])
+      .then(() => undefined)
+      .finally(() => {
+        if (this.closing.get(identity) === closed) {
+          this.closing.delete(identity);
+        }
+      });
     this.closing.set(identity, closed);
   }
 

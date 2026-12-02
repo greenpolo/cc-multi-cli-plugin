@@ -94,14 +94,17 @@ not grant permission to a run.
 agy runs in its stream-json input mode (`--input-format stream-json`), started the first
 time a conversation (the `/model` session or a worker) uses Gemini and kept running. Each
 Claude turn is one line on its input, so agy's slash commands such as `/plan` and
-`/compact` work on every turn; a resumed `agy -p --conversation` expands them only on a
-conversation's first prompt (agy 1.5.22). agy announces itself (`init`) once per process.
+`/compact` can be sent on any turn; a resumed `agy -p --conversation` expands them only on
+a conversation's first prompt (agy 1.5.22). Claude's `/compact` still runs Claude's own
+summary turn with tools off; it does not yet run agy's `/compact`. agy announces itself (`init`) once per process.
 
 The gateway replaces a running agy with one that resumes the same conversation
 (`--conversation`) when the model, effort, custom agent or folder changes, after a
-stopped or failed turn, and when it reopens one it closed after 10 idle minutes. agy has
-no message that cancels a turn, so Esc stops that agy; a replacement waits for it to
-exit. Every agy closes with its session's gateway. The prompt cache is held on Google's
+stopped turn or one agy reports as failed, and when it reopens one it closed after 10 idle minutes. agy has
+no message that cancels a turn, so Esc stops that agy (on Windows a forced stop of its
+process tree, which took about 12 seconds in the lab); a replacement waits for it to exit,
+at most 20 seconds. The hook also honours an older Multi's per-run environment variables,
+so a session still running an earlier release keeps its rules. Every agy closes with its session's gateway. The prompt cache is held on Google's
 side, so a replacement keeps it.
 
 ## Continuation, caching and failures
