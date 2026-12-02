@@ -3,6 +3,7 @@
   "label": "OpenAI",
   "kind": "direct",
   "order": 10,
+  "signIn": "run /multi-core:login openai",
   "runs": "Claude Code's tools",
   "usage": {
     "name": "OpenAI / Codex",

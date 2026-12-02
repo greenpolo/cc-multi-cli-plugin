@@ -28,7 +28,7 @@ import type {
 const args = process.argv.slice(2);
 if (args.includes('--help')) {
   console.log(
-    'Usage: node test/live/native-antigravity.ts [--model MODEL] [--switch MODEL] [--mode auto|acceptEdits|plan|bypassPermissions] [--compact] [--children]\nDefault: two bounded Gemini turns plus a saved-response replay, on the model an Antigravity worker gets by default (its low variant when agy advertises one). Requires agy native login, --antigravity-setup, and an advertised Gemini model. Optional checks add one turn each.',
+    'Usage: node test/live/native-antigravity.ts [--model MODEL] [--switch MODEL] [--mode auto|acceptEdits|plan|bypassPermissions] [--compact] [--children]\nDefault: two bounded Gemini turns plus a saved-response replay, on the model an Antigravity worker gets by default (its low variant when agy advertises one). Requires agy native login and an advertised Gemini model. Optional checks add one turn each.',
   );
   process.exit(0);
 }

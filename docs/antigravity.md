@@ -4,16 +4,10 @@ Run the official `agy` CLI as a native coding worker inside Claude Code.
 
 ## Setup
 
-Install the plugin as described in [docs/installation.md](installation.md). Sign
-in with the official `agy` account flow, then connect it to Claude Code:
-
-```text
-/multi-core:login antigravity
-```
-
-The login installs the scoped global `PreToolUse` hook; each session installs it too,
-so the login is only needed to check it by hand. From a checkout, the equivalent is
-`node plugins/multi-core/src/account.ts --antigravity-setup`, and
+Install the plugin as described in [docs/installation.md](installation.md) and sign in
+with the official `agy` account flow; Multi finds `agy` on your `PATH`. There is nothing
+to connect: each session installs Multi's scoped global `PreToolUse` hook. A session whose
+`agy` is missing or signed out says so when it starts. From a checkout,
 `MULTI_ANTIGRAVITY=1 claude --plugin-dir <checkout>` enables Antigravity without its plugin.
 
 Every session points the hook at the copy of the plugin that is running, and each native

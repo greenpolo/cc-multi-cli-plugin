@@ -31,7 +31,9 @@ async function main() {
   }
   const { account } = (await loadProvider(manifest)).adapter;
   if (!account) {
-    throw new Error(`${manifest.label} needs no sign-in through Multi.`);
+    throw new Error(
+      `${manifest.label} signs in with its own tool, not Multi${manifest.signIn ? `: ${manifest.signIn}` : ''}.`,
+    );
   }
   return account.run(args, {
     run,

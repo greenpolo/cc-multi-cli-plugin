@@ -27,6 +27,14 @@ Multi starts with plain `claude`: install the plugins, run `/reload-plugins`, an
     is gone; `/multi-usage` shows each provider. Which providers connect follows the
     enabled `multi-<name>` plugins, Antigravity included. Claude Code 2.1.287 or newer is
     required. A session must be signed in to Claude (claude.ai or an API key).
+- **Sign in with each tool's own login.** `/multi-core:login` covers only OpenAI (Codex's
+  login, saved where Multi reads it) and Cursor (the Cursor SDK's browser sign-in). Grok
+  uses `grok login`, Antigravity `agy`'s own sign-in, and Zen `opencode auth login` or
+  `OPENCODE_API_KEY`; Multi's own Zen key prompt and Antigravity "login" (which only
+  installed the hook every session already installs) are gone.
+- **A session names a provider that brought no models.** When an enabled provider is
+  signed out or its CLI is missing, the session's start says which and the command that
+  fixes it, instead of writing it only to a debug log.
 - **Fixed: a plugin reload left Multi half-working.** After `/reload-plugins`, the new
   gateway sent its traffic through the old, stopped one, and never received the
   session's permission mode, so native runs used defaults. The mod now restores the

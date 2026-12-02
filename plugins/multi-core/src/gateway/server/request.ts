@@ -270,10 +270,11 @@ export function routeOf(model: string | null | undefined): string {
 
 /** What a request for a provider this session does not run is told. */
 export function unavailable(provider: string): string {
-  return (
-    providerManifest(provider)?.unavailable ??
-    `${providerManifest(provider)?.label ?? provider} is not available in this session.`
-  );
+  const manifest = providerManifest(provider);
+  const label = manifest?.label ?? provider;
+  return manifest?.signIn
+    ? `${label} is not available in this session: ${manifest.signIn}, then start a new session.`
+    : `${label} is not available in this session.`;
 }
 
 export function externalModel(model: unknown) {

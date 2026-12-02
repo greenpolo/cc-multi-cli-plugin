@@ -56,16 +56,6 @@ const adapter: ProviderAdapter = {
   environment: {
     MULTI_GROK_MODELS: 'comma-separated Grok model IDs to show, leaving other providers unchanged',
   },
-  account: {
-    verb: 'login',
-    run(args, { run }) {
-      if (args.length) {
-        throw new Error('Unsupported login arguments');
-      }
-      // Grok Build owns its own browser and device-code flows; never proxy them.
-      return run('grok', ['login']);
-    },
-  },
 };
 
 export default adapter;
