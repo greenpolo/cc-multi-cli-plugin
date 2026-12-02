@@ -61,6 +61,9 @@ Multi starts with plain `claude`: install the plugins, run `/reload-plugins`, an
   worker hands its parent). Esc stops the run during a step or between steps. Only the
   last step reports token usage, so a run is counted once and never starts a
   compaction midway. A reply saved before this change still replays.
+- **Voice dictation works.** Claude Code's voice mode streams speech over a WebSocket
+  to Anthropic, which the gateway answered with 404 ("WebSocket upgrade rejected with
+  HTTP 404"). The front door now relays that connection to Anthropic untouched.
 
 ## 0.4.5 — 2026-11-30
 

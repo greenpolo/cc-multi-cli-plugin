@@ -11,6 +11,9 @@
 // - CONNECT to any other host is a byte tunnel, through the user's own HTTPS proxy when
 //   one is set for that host. The gateway reads none of it.
 //
+// A decrypted WebSocket upgrade (voice dictation's speech stream) is relayed to
+// Anthropic as raw bytes in both directions, so it behaves as it would without Multi.
+//
 // A decrypted request that carries the session's gateway token is Claude Code's own and
 // is handled as it would be through ANTHROPIC_BASE_URL. Any other request is passed to
 // Anthropic untouched (see server.ts), so a program that merely inherited the proxy
@@ -154,6 +157,64 @@ function refuse(socket: Duplex, status: string) {
   socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
 }
 
+/** Headers a decrypted upgrade must not carry on to Anthropic. */
+const UPGRADE_STRIPPED_HEADERS = [
+  'x-multi-gateway-token',
+  'proxy-authorization',
+  'proxy-connection',
+];
+
+/** The upgrade request's head as Claude Code sent it, less the gateway's own headers. */
+function upgradeHead(req: http.IncomingMessage): string {
+  const lines = [`${req.method ?? 'GET'} ${req.url ?? '/'} HTTP/1.1`];
+  for (let index = 0; index + 1 < req.rawHeaders.length; index += 2) {
+    const name = req.rawHeaders[index];
+    if (!UPGRADE_STRIPPED_HEADERS.includes(name.toLowerCase())) {
+      lines.push(`${name}: ${req.rawHeaders[index + 1]}`);
+    }
+  }
+  return `${lines.join('\r\n')}\r\n\r\n`;
+}
+
+/**
+ * Relay a WebSocket upgrade that came through the front door to the Anthropic API host
+ * untouched: the gateway forwards the handshake and then pipes bytes both ways. An
+ * upgrade on the loopback port is not Claude's API traffic and is refused.
+ */
+function relayUpgrade(
+  req: http.IncomingMessage,
+  socket: Duplex,
+  head: Buffer,
+  env: NodeJS.ProcessEnv,
+) {
+  socket.on('error', () => socket.destroy());
+  if (!viaFrontDoor(req)) {
+    refuse(socket, '404 Not Found');
+    return;
+  }
+  void openTunnel({ host: FRONT_DOOR_HOST, port: 443 }, env).then(
+    (tunnel) => {
+      const upstream = tls.connect({
+        socket: tunnel,
+        servername: FRONT_DOOR_HOST,
+        ALPNProtocols: ['http/1.1'],
+      });
+      upstream.on('error', () => socket.destroy());
+      socket.on('close', () => upstream.destroy());
+      upstream.on('close', () => socket.destroy());
+      upstream.once('secureConnect', () => {
+        upstream.write(upgradeHead(req));
+        if (head.length > 0) {
+          upstream.write(head);
+        }
+        socket.pipe(upstream);
+        upstream.pipe(socket);
+      });
+    },
+    () => refuse(socket, '502 Bad Gateway'),
+  );
+}
+
 /**
  * Serve CONNECT on the gateway's server. `env` is the gateway's own environment, whose
  * proxy settings the tunnels honor.
@@ -164,6 +225,9 @@ export function openFrontDoor(
   env: NodeJS.ProcessEnv,
 ) {
   const context = tls.createSecureContext({ cert: certificate.cert, key: certificate.key });
+  server.on('upgrade', (req: http.IncomingMessage, socket: Duplex, head: Buffer) =>
+    relayUpgrade(req, socket, head, env),
+  );
   server.on('connect', (req: http.IncomingMessage, socket: Duplex, head: Buffer) => {
     socket.on('error', () => socket.destroy());
     const target = connectTarget(req.url);
