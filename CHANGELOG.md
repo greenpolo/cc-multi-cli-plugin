@@ -8,6 +8,14 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 
 Multi starts with plain `claude`: install the plugins, run `/reload-plugins`, and it works. The `claude-multi` launcher is gone.
 
+- **Antigravity stays open between turns.** Each conversation (the `/model` session or a
+  Gemini worker) now keeps one `agy` running in its streaming input mode instead of
+  starting `agy -p` for every turn, so agy's own `/plan` and `/compact` work on any turn.
+  It restarts on the same conversation only when the model, effort, custom agent or
+  folder changes, after Esc or a failure, and after 10 idle minutes; it closes with the
+  session. Permission mode changes, Plan included, need no restart: the agy hook reads
+  each turn's rules from a file the gateway rewrites. Plan turns use agy's `/plan`
+  command instead of `--mode plan`.
 - **No launcher.** Every Claude Code session, in the terminal, the desktop app or the
   background, starts its own gateway when it starts (or when `/reload-plugins` loads the
   plugin), as desktop sessions already did, and the gateway ends with the session. There

@@ -46,8 +46,9 @@ Antigravity rows use Claude's 200K default window. Claude Code 2.1.334 hides a c
 ## Execution and permissions
 
 Claude's permission mode and tool rules take precedence. `agy` runs with native
-permissions skipped. The namespaced global hook reads `MULTI_ANTIGRAVITY_DENY`
-and `MULTI_ANTIGRAVITY_ALLOW`. Mapped tools follow Claude's rules: a denied `Bash`
+permissions skipped. The namespaced global hook reads the running turn's rules from
+the file `MULTI_ANTIGRAVITY_POLICY` names, which the gateway rewrites before each turn,
+so a permission mode change needs no restart. Mapped tools follow Claude's rules: a denied `Bash`
 denies `run_command`, and browser tools follow the `WebFetch` grant. Your `agy` setup
 stays yours: its MCP servers, subagents, scheduling, messaging and other tools no
 Claude tool maps to run in Auto and Bypass. An MCP call (`call_mcp_tool`) is matched
@@ -76,7 +77,8 @@ workers.
 Every run selects its native workspace explicitly with `--add-dir`; subprocess
 cwd alone does not select it. Every Claude mode except Plan uses the native CLI,
 while the hook enforces explicit Claude restrictions. Plan
-also passes `--mode plan`, which only steers agy's model: with permissions
+also sends the turn as `/plan <message>`, agy's own plan command for that one prompt,
+which only steers agy's model: with permissions
 skipped it still runs shell and write tools. The hook therefore allows only
 native read, search, and web lookup tools in Plan and denies every other tool,
 including ones newer agy releases add. Compaction turns allow no tools. Any
@@ -86,6 +88,21 @@ with a one-line notice; see [permissions](permissions.md).
 The hook command uses a POSIX shell guard on Linux, macOS, and other Unix hosts.
 Windows invokes Node directly because a shell is not assumed. Native config does
 not grant permission to a run.
+
+## One agy per conversation
+
+agy runs in its stream-json input mode (`--input-format stream-json`), started the first
+time a conversation (the `/model` session or a worker) uses Gemini and kept running. Each
+Claude turn is one line on its input, so agy's slash commands such as `/plan` and
+`/compact` work on every turn; a resumed `agy -p --conversation` expands them only on a
+conversation's first prompt (agy 1.5.22). agy announces itself (`init`) once per process.
+
+The gateway replaces a running agy with one that resumes the same conversation
+(`--conversation`) when the model, effort, custom agent or folder changes, after a
+stopped or failed turn, and when it reopens one it closed after 10 idle minutes. agy has
+no message that cancels a turn, so Esc stops that agy; a replacement waits for it to
+exit. Every agy closes with its session's gateway. The prompt cache is held on Google's
+side, so a replacement keeps it.
 
 ## Continuation, caching and failures
 

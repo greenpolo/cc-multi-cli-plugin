@@ -30,14 +30,7 @@ import {
 } from '../../multi-core/src/kit/harness.ts';
 import { isRecord, settleOrAbort } from '../../multi-core/src/kit/util.ts';
 import { antigravityAgentsDirectory, ensureAntigravityAgent } from './agents.ts';
-import type {
-  AntigravityResult,
-  AntigravityRunOptions,
-  AntigravityRunResult,
-  AntigravityStreamEvent,
-  AntigravityUsage,
-} from './cli.ts';
-import { runAntigravity } from './cli.ts';
+import type { AntigravityResult, AntigravityStreamEvent, AntigravityUsage } from './cli.ts';
 import { antigravitySettingsFile } from './hooks.ts';
 import type { AntigravityModel } from './models.ts';
 import { selectAntigravityModel } from './models.ts';
@@ -48,13 +41,16 @@ import {
   observeAntigravityStep,
 } from './progress.ts';
 import { antigravityHistoryHash, prepareAntigravityRequest } from './request.ts';
-
-export type AntigravityRunner = (options: AntigravityRunOptions) => Promise<AntigravityRunResult>;
+import { AntigravityProcesses, type AntigravityProcessSpec } from './stream.ts';
 
 export type CheckAntigravityPermissions = (
   cwd: string,
   context: PermissionContext,
 ) => Promise<AntigravityPolicy>;
+
+export type ObserveAntigravityTurn = (
+  spec: AntigravityProcessSpec,
+) => ((event: AntigravityStreamEvent) => void) | undefined;
 
 const PROVIDER = 'antigravity';
 const TAG = 'Antigravity';
@@ -67,7 +63,7 @@ type Saved = HarnessSessionBase & {
 };
 type Session = HarnessSession<Saved>;
 
-function modelEffort(model: AntigravityModel): AntigravityRunOptions['effort'] {
+function modelEffort(model: AntigravityModel): AntigravityProcessSpec['effort'] {
   if (model.effort) {
     return model.effort;
   }
@@ -81,23 +77,6 @@ function customAgent(context: PermissionContext | undefined) {
 
 function deniedForRun(policy: AntigravityPolicy, context: PermissionContext) {
   return context.compaction === undefined ? policy.denied : antigravityCompactionDenyList();
-}
-
-function nativeEnvironment({
-  nativeDenied: denied,
-  nativeAllowed: allowed,
-  nativeReadShell: readShell,
-}: ReturnType<typeof policyForRun>) {
-  const env: NodeJS.ProcessEnv = { ...process.env, MULTI_ANTIGRAVITY_DENY: JSON.stringify(denied) };
-  delete env.MULTI_ANTIGRAVITY_ALLOW;
-  delete env.MULTI_ANTIGRAVITY_READ_SHELL;
-  if (allowed) {
-    env.MULTI_ANTIGRAVITY_ALLOW = JSON.stringify(allowed);
-  }
-  if (readShell) {
-    env.MULTI_ANTIGRAVITY_READ_SHELL = JSON.stringify(readShell);
-  }
-  return env;
 }
 
 /** A compaction turn runs no tools, so no shell command is admitted either. */
@@ -128,7 +107,8 @@ function policyForRun(policy: AntigravityPolicy, context: PermissionContext) {
 
 export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
   private readonly models: readonly AntigravityModel[];
-  private readonly run: AntigravityRunner;
+  private readonly processes: AntigravityProcesses;
+  private readonly observeTurn: ObserveAntigravityTurn | undefined;
   private readonly checkPermissions: CheckAntigravityPermissions;
   private readonly agentsDirectory: string;
   private unindexedSteps = 0;
@@ -141,15 +121,16 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
         path.dirname(antigravitySettingsFile({ homedir: os.homedir() })),
         'multi-harness',
       ),
-      run = runAntigravity,
       checkPermissions,
+      observeTurn,
       platform = process.platform,
       agentsDirectory = antigravityAgentsDirectory({ platform }),
     }: {
       cwd?: string;
       stateDirectory?: string;
-      run?: AntigravityRunner;
       checkPermissions?: CheckAntigravityPermissions;
+      /** Live tests only: sees each turn's agy spec and its events. */
+      observeTurn?: ObserveAntigravityTurn;
       platform?: NodeJS.Platform;
       agentsDirectory?: string;
     } = {},
@@ -170,7 +151,11 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
       validate: (saved) => validUsage(saved.usage),
     });
     this.models = models;
-    this.run = run;
+    this.observeTurn = observeTurn;
+    this.processes = new AntigravityProcesses({
+      policyDirectory: path.join(stateDirectory, 'policy'),
+      platform,
+    });
     this.checkPermissions = checkPermissions ?? missingPermissions;
     this.agentsDirectory = agentsDirectory;
   }
@@ -281,43 +266,58 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
         response.displayRow(block),
       );
       const calls = new HarnessModelCalls();
-      const outcome = await settleOrAbort(
-        this.run({
-          cwd,
-          prompt: prepared.prompt,
-          model: model.id,
-          effort: modelEffort(model),
-          ...(session.saved.conversationId ? { conversation: session.saved.conversationId } : {}),
-          ...(agent ? { agent } : {}),
-          ...(policy.plan ? { mode: 'plan' as const } : {}),
-          env: nativeEnvironment(runPolicy),
+      const spec: AntigravityProcessSpec = {
+        cwd,
+        model: model.id,
+        effort: modelEffort(model),
+        ...(agent ? { agent } : {}),
+        ...(session.saved.conversationId ? { conversation: session.saved.conversationId } : {}),
+      };
+      const watch = this.observeTurn?.(spec);
+      const agy = await this.processes.acquire(turn.identity, spec);
+      let outcome: Awaited<ReturnType<typeof agy.run>>;
+      try {
+        outcome = await settleOrAbort(
+          agy.run({
+            // agy's own plan mode, on this turn only; Multi's hook keeps it read-only.
+            text: policy.plan ? `/plan ${prepared.prompt}` : prepared.prompt,
+            policy: {
+              denied: runPolicy.nativeDenied,
+              allowed: runPolicy.nativeAllowed,
+              readShell: runPolicy.nativeReadShell,
+            },
+            signal,
+            onEvent: (event) => {
+              watch?.(event);
+              this.eventText(
+                event,
+                response,
+                { actions, calls },
+                (text) => {
+                  streamed += text;
+                },
+                (conversationId) => {
+                  session.saved.conversationId = conversationId;
+                  session.saved.interrupted = true;
+                  initConversationId = conversationId;
+                  // Best-effort durability write: if the gateway crashes before a
+                  // terminal result arrives, the next request resumes this native
+                  // conversation with the interrupted notice instead of starting a
+                  // fresh one. Fired here, not awaited here, so it never blocks the
+                  // stream; awaited below before the terminal result is processed.
+                  initSave = this.store.save(session).catch(() => {
+                    // The run continues regardless of a failed durability write.
+                  });
+                },
+              );
+            },
+          }),
           signal,
-          onEvent: (event) =>
-            this.eventText(
-              event,
-              response,
-              { actions, calls },
-              (text) => {
-                streamed += text;
-              },
-              (conversationId) => {
-                session.saved.conversationId = conversationId;
-                session.saved.interrupted = true;
-                initConversationId = conversationId;
-                // Best-effort durability write: if the gateway crashes before a
-                // terminal result arrives, the next request resumes this native
-                // conversation with the interrupted notice instead of starting a
-                // fresh one. Fired here, not awaited here, so it never blocks the
-                // stream; awaited below before the terminal result is processed.
-                initSave = this.store.save(session).catch(() => {
-                  // The run continues regardless of a failed durability write.
-                });
-              },
-            ),
-        }),
-        signal,
-        'Antigravity native run',
-      );
+          'Antigravity native run',
+        );
+      } finally {
+        this.processes.release(agy);
+      }
       await initSave;
       const result = outcome.result;
       appendDiagnostics(response, result, outcome.stderr);
@@ -382,6 +382,11 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
         saved.usage = result.usage;
       },
     });
+  }
+
+  async close() {
+    await super.close();
+    await this.processes.closeAll();
   }
 
   private eventText(
