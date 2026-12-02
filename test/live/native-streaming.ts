@@ -274,7 +274,7 @@ if (withSubagent) {
   const marker = `CLAUDE_SUBAGENT_${Date.now()}`;
   // A wait past agy's default 180 s tool timeout: the call must stay open as long as the subagent runs.
   const wait = longSubagent
-    ? 'first run the Bash command `sleep 200` with a timeout of 300000 ms, then '
+    ? 'first run this exact Bash command in the foreground with a timeout of 300000 ms: `node -e "setTimeout(() => {}, 200000)"` (it prints nothing and takes 200 seconds; wait for it), then '
     : '';
   const subagentLines = await claude(
     'subagent',
@@ -289,6 +289,12 @@ if (withSubagent) {
   assert.equal(calling.stopReason, 'tool_use', 'the step with the Agent call did not end on it');
   // Text agy wrote before the call is a finished block of that step, and its answer after the call is the next step's.
   console.log(`Agent step text: ${JSON.stringify(calling.text.slice(0, 80))}`);
+  const answered = mainReplies[mainReplies.indexOf(calling) + 1];
+  const open = (answered?.start ?? 0) - (calling.stop ?? 0);
+  console.log(`The Agent call stayed open ${Math.round(open / 1000)} s.`);
+  if (longSubagent) {
+    assert(open > 180000, `the subagent did not wait: the call was open ${open} ms; see ${cwd}`);
+  }
   assert(
     !mainReplies.some((reply) => reply.rows.some((row) => row.includes('claude_code'))),
     'the Agent call also drew a native display row',
