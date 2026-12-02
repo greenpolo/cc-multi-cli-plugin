@@ -23,6 +23,7 @@ import {
   historyRewound,
   interruptedNotice,
   NativeActionTracker,
+  type OfferedTools,
   safeText,
   stderrDiagnostics,
   terminalSuffix,
@@ -48,6 +49,7 @@ import {
   observeAntigravityStep,
 } from './progress.ts';
 import { antigravityHistoryHash, prepareAntigravityRequest } from './request.ts';
+import { isRelayStep, relayGrants } from './tool-relay.ts';
 
 export type AntigravityRunner = (options: AntigravityRunOptions) => Promise<AntigravityRunResult>;
 
@@ -83,12 +85,20 @@ function deniedForRun(policy: AntigravityPolicy, context: PermissionContext) {
   return context.compaction === undefined ? policy.denied : antigravityCompactionDenyList();
 }
 
-function nativeEnvironment({
-  nativeDenied: denied,
-  nativeAllowed: allowed,
-  nativeReadShell: readShell,
-}: ReturnType<typeof policyForRun>) {
-  const env: NodeJS.ProcessEnv = { ...process.env, MULTI_ANTIGRAVITY_DENY: JSON.stringify(denied) };
+function nativeEnvironment(
+  {
+    nativeDenied: denied,
+    nativeAllowed: allowed,
+    nativeReadShell: readShell,
+  }: ReturnType<typeof policyForRun>,
+  tools?: OfferedTools,
+) {
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    // The relay agy starts reads these to find this run's offer.
+    ...tools?.environment,
+    MULTI_ANTIGRAVITY_DENY: JSON.stringify(denied),
+  };
   delete env.MULTI_ANTIGRAVITY_ALLOW;
   delete env.MULTI_ANTIGRAVITY_READ_SHELL;
   if (allowed) {
@@ -105,9 +115,20 @@ function readShellForRun(policy: AntigravityPolicy, context: PermissionContext) 
   return context.compaction === undefined ? policy.readShell : undefined;
 }
 
-/** A compaction turn is tool-free: nothing is allowed, whatever the catalog adds. */
-function allowedForRun(policy: AntigravityPolicy, context: PermissionContext) {
-  return context.compaction === undefined ? policy.allowed : [];
+/**
+ * A compaction turn is tool-free: nothing is allowed, whatever the catalog adds. An
+ * allowlist admits the Claude Code tools the run is offered: Claude Code sent them, so
+ * its own rules grant them.
+ */
+function allowedForRun(
+  policy: AntigravityPolicy,
+  context: PermissionContext,
+  tools?: OfferedTools,
+) {
+  if (context.compaction !== undefined) {
+    return [];
+  }
+  return policy.allowed && [...policy.allowed, ...relayGrants(tools)];
 }
 
 function noticeForRun(policy: AntigravityPolicy, context: PermissionContext) {
@@ -117,10 +138,10 @@ function noticeForRun(policy: AntigravityPolicy, context: PermissionContext) {
 }
 
 /** What a turn passes to agy's hook, and the notice it opens with. */
-function policyForRun(policy: AntigravityPolicy, context: PermissionContext) {
+function policyForRun(policy: AntigravityPolicy, context: PermissionContext, tools?: OfferedTools) {
   return {
     nativeDenied: deniedForRun(policy, context),
-    nativeAllowed: allowedForRun(policy, context) ?? null,
+    nativeAllowed: allowedForRun(policy, context, tools) ?? null,
     nativeReadShell: readShellForRun(policy, context) ?? null,
     notice: noticeForRun(policy, context),
   };
@@ -240,11 +261,10 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
     const signal = exchange.controller.signal;
     let initConversationId: string | undefined;
     try {
-      const prepared = prepareAntigravityRequest(
-        { ...body, messages },
-        model.id,
-        customAgent(context),
-      );
+      const prepared = prepareAntigravityRequest({ ...body, messages }, model.id, {
+        ...customAgent(context),
+        tools: turn.tools,
+      });
       // A custom Claude agent's body replaces agy's own system prompt, as it replaces Claude's.
       const agent =
         context.instructions === undefined
@@ -254,7 +274,7 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
         prepared.prompt = `${interruptedNotice(TAG)}\n\n${prepared.prompt}`;
       }
       const policy = await this.checkPermissions(cwd, context);
-      const runPolicy = policyForRun(policy, context);
+      const runPolicy = policyForRun(policy, context, turn.tools);
       const { notice } = runPolicy;
       const response = new HarnessResponse(body.model ?? model.model, prepared.inputTokens, emit);
       const policyIdentity = digest({
@@ -290,7 +310,7 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
           ...(session.saved.conversationId ? { conversation: session.saved.conversationId } : {}),
           ...(agent ? { agent } : {}),
           ...(policy.plan ? { mode: 'plan' as const } : {}),
-          env: nativeEnvironment(runPolicy),
+          env: nativeEnvironment(runPolicy, turn.tools),
           signal,
           onEvent: (event) =>
             this.eventText(
@@ -406,6 +426,9 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
     if (typeof update.text_delta === 'string') {
       add(update.text_delta);
       response.text(update.text_delta);
+      return;
+    }
+    if (isRelayStep(update.tool_name, update.tool_info)) {
       return;
     }
     observeAntigravityStep(update, actions, () => `tool-${++this.unindexedSteps}`);

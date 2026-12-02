@@ -8,6 +8,16 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 
 Multi starts with plain `claude`: install the plugins, run `/reload-plugins`, and it works. The `claude-multi` launcher is gone.
 
+- **A Gemini main agent can spawn Claude subagents.** With an Antigravity model in
+  `/model`, Gemini can call Claude Code's own Agent tool. Claude Code runs the subagent
+  as it does for Claude (its row, transcript, permissions, background runs and Esc), on
+  the model the call names (`sonnet`, or any provider's), and the report returns to
+  Gemini mid-run. It works through a small tool bridge in core rather than an Antigravity
+  plugin: every session adds one MCP server entry (`claude_code`) to
+  `~/.gemini/config/mcp_config.json`, which offers the tool only inside a Multi run and
+  which `/multi-core:uninstall` removes. Only `Agent` is offered, and only Antigravity is
+  wired.
+
 - **No launcher.** Every Claude Code session, in the terminal, the desktop app or the
   background, starts its own gateway when it starts (or when `/reload-plugins` loads the
   plugin), as desktop sessions already did, and the gateway ends with the session. There

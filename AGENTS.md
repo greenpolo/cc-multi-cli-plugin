@@ -24,6 +24,7 @@ Claude Code function-hook UI and extensibility rules live in
 | `plugins/multi-core/src/gateway/providers/` | The provider table read from the manifests (`provider.ts`: `providerOf`); `nativeSpelling` (`spelling.ts`); the adapter contract and loader (`adapter.ts`); Claude Code's agent definitions and the models any of them can run on (`agent-definitions.ts`, `worker-catalog.ts`, `worker-models.ts`); one permission record per session (`mode-hook.ts`); and what a native run takes from Claude's settings (`harness-settings.ts`: `readHarnessSettings`, `mergePermissions`, `nativeMode`, `nativeRules`). |
 | `plugins/multi-core/src/gateway/direct/` | The contract through which direct providers build their own requests (`request.ts`), Responses translation and SSE reader (`responses.ts`), conversation normalization, tool aliases, and token estimates. |
 | `plugins/multi-core/src/gateway/harness/` | Shared by Cursor, Antigravity and Grok: the harness contract (`native-harness.ts`), session store, exchange registry, response builder, completion, notices, hand-back, and failure classifier; and, for Antigravity and Grok, the CLI harness base (`cli.ts`), process runner (`process.ts`), and text prompt preparation. |
+| `plugins/multi-core/src/gateway/claude-tools/` | The tool bridge: Claude Code's own tools offered to a native CLI. Which tools and their names (`offer.ts`, `Agent` only), the MCP answers (`mcp.ts`), the gateway's route for them (`route.ts`), and the relay process a CLI starts from its own MCP config (`relay.ts`). |
 | `plugins/multi-core/src/gateway/util/` | No Multi logic: executables and child processes, atomic writes, the state lock, bounded maps, outbound fetch, `settleOrAbort`, and the `isRecord` guard. |
 | `plugins/multi-core/hooks/` | Claude Mods function hooks; `gateway.ts` is the single gateway client, state lives in `$.state`, timing in `$.clock`. `provider.ts` is the hooks' own provider table, checked against the manifests by `npm run check:providers`. `serve.ts` reads the handshake of the gateway the mod starts for each session. |
 | `plugins/multi-core/src/account.ts`, `setup.ts`, `uninstall.ts`, `install/` | The `/multi-core:login`, `setup` and `uninstall` scripts, and what Multi keeps outside the plugin (`installation.ts`: state, Claude settings entries, the old launcher's removal). |
@@ -61,7 +62,10 @@ changes to those boundaries need corresponding implementation and verification.
 - Multi adds no model calls of its own: no reviewer, guardian or classifier on top of a provider. Claude's mode and rules decide; plan mode refuses direct-model actions.
 - A native run opens with a notice only where it differs from Claude (Plan limits, a mode
   or rule it cannot carry); a run that behaves as Claude would says nothing.
-- Never replay external tool events as executable Claude tools.
+- Never replay external tool events as executable Claude tools. The one tool use a native
+  run adds is its own call to a Claude Code tool it was offered (`claude-tools/`): Claude
+  Code runs it and the result returns to the CLI. Offer a CLI only tools it has no
+  equivalent of and can use; today that is `Agent`.
 - Native state is never rewound, and uncertain actions are never rerun blindly.
 - A native CLI keeps its own MCP servers, subagents and tools; none is hard-blocked. Outside Plan they follow Claude's deny rules and explicit tool lists. Claude's plugins are never copied into a CLI. Grok verifies the toolset the CLI announces.
 - New bridges isolate session, worker, provider, and workspace state.
@@ -98,6 +102,7 @@ the provider is signed in. For Claude Mods hook or surface changes, also run
 | `npm run test:live:antigravity` | Antigravity CLI harness | `agy` login |
 | `npm run test:live:antigravity-agent` | A custom agent's body replaces agy's system prompt | `agy` login |
 | `npm run test:live:streaming` | An Antigravity run reaches Claude Code step by step as it happens (`--worker`: a worker's last message reaches its parent) | `agy` login (`--worker`: also Claude) |
+| `npm run test:live:claude-tools` | The streaming check plus an Antigravity main agent spawning a Claude subagent with Claude Code's Agent tool (`-- --long`: the subagent runs past agy's default 180 s tool timeout) | `agy` and Claude login |
 | `npm run test:live:grok` | Grok Build CLI harness | Grok Build login |
 | `npm run test:live:session` | A plain `claude` session served by the mod: an OpenAI worker, the front door (Remote Control path) once a session installed its certificate, a Bash command without the gateway's variables, and the gateway ending with the session | Claude and Codex login |
 | `npm run test:live:desktop` | The same in a desktop app session (the app's bundled Claude Code and environment) | Claude and Codex login |
