@@ -36,6 +36,8 @@ export interface ModRouteContext {
   bridge: ModBridge;
   workerModels?: WorkerModels;
   forgetSession?: (session: string) => void;
+  /** Stops a native run its turn no longer continues (see server/steps.ts). */
+  cancelRun?: (scope: string) => void;
   permissionModes?: PermissionModes;
   receipts?: ReceiptLedger;
   billed?: { scope: string; read(session: string): Promise<unknown> };
@@ -152,6 +154,9 @@ async function handlePostRoute(
       rows?.forgetSession(sessionId);
       permissionModes?.forgetSession(sessionId);
       keys?.forget(sessionId);
+      return reply(res, { accepted: true });
+    case '/multi/mod/run/cancel':
+      context.cancelRun?.(key);
       return reply(res, { accepted: true });
     case '/multi/mod/telemetry':
       bridge.observeStep(key, {

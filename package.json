@@ -17,6 +17,7 @@
     "test:live:permissions": "node test/live/native-permissions.ts",
     "test:live:antigravity": "node test/live/native-antigravity.ts",
     "test:live:antigravity-agent": "node test/live/native-antigravity-agent.ts",
+    "test:live:streaming": "node test/live/native-streaming.ts",
     "test:live:grok": "node test/live/native-grok.ts",
     "test:live:front-door": "node test/live/native-front-door.ts",
     "test:live:desktop": "node test/live/native-desktop.ts",

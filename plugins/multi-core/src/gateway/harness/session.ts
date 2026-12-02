@@ -449,7 +449,6 @@ function validMessagesResponse(
     response.content.every((block) => isRecord(block) && validContentBlock(block)) &&
     (response.stop_reason === null || response.stop_reason === 'end_turn') &&
     (response.stop_sequence === null || typeof response.stop_sequence === 'string') &&
-    (response.multi_followup === undefined || typeof response.multi_followup === 'string') &&
     validResponseUsage(response.usage)
   );
 }

@@ -14,14 +14,13 @@ import {
   withHandback,
 } from '../harness/handback.ts';
 import type { NativeHarness } from '../harness/native-harness.ts';
+import { harnessHistoryHash } from '../harness/notices.ts';
 import type { NativeObservation } from '../harness/progress.ts';
 import { ModBridge } from '../mod/bridge.ts';
 import {
   DisplayRows,
   FollowUpUnavailable,
-  followUpFallback,
-  isDisplayTool,
-  recordedFollowUp,
+  recordedRest,
   unavailableFollowUp,
 } from '../mod/display-rows.ts';
 import { ModSessionKeys } from '../mod/keys.ts';
@@ -36,6 +35,7 @@ import {
   providerManifest,
   providerOf,
 } from '../providers/provider.ts';
+import { nativeSpelling } from '../providers/spelling.ts';
 import {
   stripWorkerJson,
   stripWorkerModel,
@@ -64,7 +64,6 @@ import {
   explainUpstreamFailure,
   failResponse,
   failureMessage,
-  finishHarnessDelivery,
   ReplyKeepAlive,
   sendResult,
 } from './reply.ts';
@@ -88,6 +87,7 @@ import {
   unavailable,
   validateHarness,
 } from './request.ts';
+import { type StepRun, StepRuns } from './steps.ts';
 import { verdictsFor } from './verdicts.ts';
 
 /** What the gateway reports to `onEvent`; routing only, never credentials or bodies. */
@@ -187,6 +187,7 @@ export function createNativeGateway({
   const anthropicUrl = (url: URL) => anthropicOrigin + url.pathname + url.search;
   const modKeys = new ModSessionKeys();
   const workerModels = new WorkerModels();
+  const steps = new StepRuns();
   const fallbackSession = randomUUID();
   const harnessFor = (provider: string | undefined) =>
     provider !== undefined && isHarnessProvider(provider)
@@ -231,7 +232,7 @@ export function createNativeGateway({
     return error;
   }
   async function handleHarness(exchange: ProviderRequest, provider: string) {
-    const { res, body, url, signal, agentId, emit, identity } = exchange;
+    const { res, body, url, agentId, identity } = exchange;
     const bridge = harnessFor(provider);
     if (!bridge) {
       throw refuseHarness(exchange, provider, new BadRequest(unavailable(provider)));
@@ -250,69 +251,95 @@ export function createNativeGateway({
       });
       return res.end(JSON.stringify({ input_tokens: inputTokens }));
     }
-    exchange.startStream();
-    // Each finished native action becomes a display row in this reply, so it
+    const deliverHandback = handbackOffered(exchange.parsed as MessagesRequest);
+    // A retry that differs only by a fresh system reminder is the same request.
+    const request = `${nativeSpelling(body.model)}\0${harnessHistoryHash(body.messages, { stripReminders: true })}`;
+    const held = steps.current(scope);
+    if (held?.request === request && held.provider === provider) {
+      // Claude Code retried the request that started the run: its first step again.
+      return serveStep(exchange, held, 0, deliverHandback);
+    }
+    const run = steps.start(scope, provider, request);
+    // Each finished native action becomes a display row in the run's reply, so it
     // anchors in this session's (or this worker's) own transcript.
-    const run = modBridge.begin(scope, body.model ?? provider);
+    const lifecycle = modBridge.begin(scope, body.model ?? provider);
     const observe = (observation: NativeObservation) => {
       if (observation.type === 'toolset') {
         displayRows.announce(observation.tools);
         return undefined;
       }
-      modBridge.observe(scope, run, observation);
+      modBridge.observe(scope, lifecycle, observation);
       return observation.type === 'completed'
         ? displayRows.issue(scope, observation.row)
         : undefined;
     };
-    const deliverHandback = handbackOffered(exchange.parsed as MessagesRequest);
-    const nativeResult = await bridge
-      .handle(
-        body,
-        scope,
-        signal,
-        body.stream ? emit : undefined,
-        exchange.permissionContext,
-        observe,
-      )
-      .catch((error: unknown) => {
-        modBridge.complete(scope, signal.aborted ? 'cancelled' : 'failed', run, reason(error));
-        // A failed compaction turn must not leave its scope tool-free.
-        permissionModes?.finishModCompaction(
-          identity.session,
-          agentId,
-          exchange.permissionContext?.compaction,
-        );
-        throw error;
-      });
-    const result = finishHarnessDelivery(nativeResult, deliverHandback, body, emit);
-    permissionModes?.finishModCompaction(
-      identity.session,
-      agentId,
-      exchange.permissionContext?.compaction,
-    );
-    if (result.multi_followup !== undefined) {
-      displayRows.rememberFollowUp(
-        { scope, provider },
-        {
-          id: result.id,
-          rows: result.content.flatMap((block) =>
-            block.type === 'tool_use' && isDisplayTool(block.name) ? [block.id] : [],
-          ),
-          text: result.multi_followup,
-          usage: result.usage,
-        },
+    // A failed compaction turn must not leave its scope tool-free.
+    const finishCompaction = () =>
+      permissionModes?.finishModCompaction(
+        identity.session,
+        agentId,
+        exchange.permissionContext?.compaction,
       );
-    }
-    onEvent(
-      completionEvent(exchange, result, provider, providerManifest(provider)?.endpoint ?? provider),
+    run.track(
+      bridge.handle(body, scope, run.signal, run.emit, exchange.permissionContext, observe).then(
+        (result) => {
+          finishCompaction();
+          onEvent(
+            completionEvent(
+              exchange,
+              result,
+              provider,
+              providerManifest(provider)?.endpoint ?? provider,
+            ),
+          );
+          modBridge.complete(scope, 'completed', lifecycle);
+          return result;
+        },
+        (error: unknown) => {
+          modBridge.complete(
+            scope,
+            run.signal.aborted ? 'cancelled' : 'failed',
+            lifecycle,
+            reason(error),
+          );
+          finishCompaction();
+          throw error;
+        },
+      ),
     );
-    await serveReply(exchange, result);
-    modBridge.complete(scope, 'completed', run);
+    await serveStep(exchange, run, 0, deliverHandback);
   }
   /**
-   * The engine ran a reply's display rows and asks for the turn's next message.
-   * That message is the text the reply deferred; no provider is called, so the
-   * rows' results never reach a model.
+   * One step of a native run on one request: streamed as the run writes it, and
+   * finished with the step's reply. A worker's last step hands its text back.
+   */
+  async function serveStep(
+    exchange: ProviderRequest,
+    run: StepRun,
+    index: number,
+    deliverHandback: boolean,
+  ) {
+    const { body, emit, signal } = exchange;
+    exchange.startStream();
+    await run.attach(index, {
+      ...(body.stream ? { emit } : {}),
+      signal,
+      model: body.model ?? run.provider,
+      deliver: async (reply, final) => {
+        const result =
+          final && deliverHandback ? withHandback(reply, recordedReport(reply) ?? '') : reply;
+        if (result !== reply && body.stream) {
+          emitHandback(emit, result);
+        }
+        await serveReply(exchange, result);
+      },
+    });
+  }
+  /**
+   * The engine ran a step's display rows and asks for the run's next step: the
+   * run streams on from there. No provider is called for it, so the rows' results
+   * never reach a model. After a gateway restart the run is gone; its record then
+   * answers with the rest of its text.
    */
   async function answerFollowUp(
     exchange: ProviderRequest,
@@ -321,12 +348,19 @@ export function createNativeGateway({
     deliverHandback: boolean,
   ) {
     const { body, emit } = exchange;
-    const followUp = await pendingFollowUp(exchange, ids, routeOf(external));
-    // An empty deferral is the reply's own choice; the turn's last message still says something.
-    const text = followUp.text || followUpFallback;
-    // The reply's context carries over, so the window's fill does not read as empty
-    // after a turn with rows; the reply already reported its output and its spend.
-    const context = followUp.usage;
+    const provider = routeOf(external);
+    const live = steps.continuation(harnessScope(exchange), provider, ids);
+    if (live) {
+      return serveStep(exchange, live.run, live.step, deliverHandback);
+    }
+    const recorded = await harnessFor(provider)
+      ?.recordedResponse?.(harnessScope(exchange), followUpContext(exchange))
+      .catch(() => undefined);
+    const rest = recordedRest(recorded, ids);
+    if (!rest) {
+      throw new FollowUpUnavailable(unavailableFollowUp);
+    }
+    const { text } = rest;
     const plain: MessagesResponse = {
       id: `msg_${randomUUID()}`,
       type: 'message',
@@ -335,7 +369,7 @@ export function createNativeGateway({
       content: [{ type: 'text', text }],
       stop_reason: 'end_turn',
       stop_sequence: null,
-      usage: context ? { ...context, output_tokens: 0 } : { input_tokens: 0, output_tokens: 0 },
+      usage: rest.usage,
     };
     const result = deliverHandback ? withHandback(plain, text) : plain;
     if (body.stream) {
@@ -414,31 +448,6 @@ export function createNativeGateway({
       return;
     }
     await dispatch(exchange, external);
-  }
-  /**
-   * The deferred answer the rows' own reply holds, for the scope and provider that
-   * wrote them only: from this gateway, or after a restart or an eviction from the
-   * harness's durable record of that reply. Anything else is an explicit error.
-   */
-  async function pendingFollowUp(
-    exchange: ProviderRequest,
-    ids: readonly string[],
-    provider: string,
-  ) {
-    const scope = harnessScope(exchange);
-    const held = displayRows.followUp({ scope, provider }, ids);
-    if (held) {
-      return held;
-    }
-    const harness = harnessFor(provider);
-    const recorded = await harness
-      ?.recordedResponse?.(scope, followUpContext(exchange))
-      .catch(() => undefined);
-    const recovered = recordedFollowUp(recorded, ids);
-    if (!recovered) {
-      throw new FollowUpUnavailable(unavailableFollowUp);
-    }
-    return recovered;
   }
   /** The admitted context that locates a harness record; its default cwd without one. */
   function followUpContext({ identity, agentId, body }: ProviderRequest) {
@@ -698,7 +707,11 @@ export function createNativeGateway({
     return handleModRoute(req, res, url, parsed, {
       bridge: modBridge,
       workerModels,
-      forgetSession: (session) => workerModels.forgetSession(session),
+      forgetSession: (session) => {
+        workerModels.forgetSession(session);
+        steps.forgetSession(session);
+      },
+      cancelRun: (scope) => steps.cancel(scope),
       permissionModes,
       receipts,
       billed,
