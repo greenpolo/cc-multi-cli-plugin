@@ -1,6 +1,7 @@
 // Opt-in: a native run reaches Claude Code step by step, as Claude's own turn does.
 // Needs an agy login and the Multi mod (loaded here from this checkout with --plugin-dir,
-// which starts the gateway in the session). One small Antigravity turn; `--worker` adds a
+// which starts the gateway in the session). Connecting Antigravity points agy's global
+// permission hook at this checkout, as any run of it does. One small Antigravity turn; `--worker` adds a
 // Claude turn that hands one small task to an Antigravity worker.
 //
 // Checks, from Claude Code's own stream as it arrives: every reply but the last ends with
@@ -111,6 +112,8 @@ async function claude(name: string, prompt: string, mainModel: string, tools: st
       USERPROFILE: process.env.USERPROFILE,
       HOME: process.env.HOME,
       MULTI_ENABLED_PROVIDERS: 'antigravity',
+      // The Antigravity adapter connects only where this is set.
+      MULTI_ANTIGRAVITY: '1',
       CLAUDE_CODE_MAX_TURNS: '12',
     }),
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -238,15 +241,18 @@ console.log(
 
 if (withWorker) {
   const marker = `STREAMING_WORKER_${Date.now()}`;
+  // A worker names the model without its effort; the effort is the Agent call's own.
+  const base = id.replace(/-(low|medium|high|xhigh|max)$/, '');
   const workerLines = await claude(
     'worker',
-    `Use the general-purpose agent type with model ${id} to read notes.txt and then answer with exactly "${marker} <its first line>". Then reply with the agent's answer and nothing else.`,
+    `Use the general-purpose agent type with model ${base} and effort low, in the foreground (not in the background), to read notes.txt and then answer with exactly "${marker} <its first line>". Then reply with the agent's answer and nothing else.`,
     'sonnet',
     'Agent,Read,Glob,Grep,Bash',
   );
-  const result = workerLines.find((line) => line.value.type === 'result')?.value;
+  // The turn's last result: a backgrounded worker's answer arrives in a later turn.
+  const results = workerLines.filter((line) => line.value.type === 'result');
   assert.match(
-    String(result?.result ?? ''),
+    String(results.at(-1)?.value.result ?? ''),
     new RegExp(`${marker} alpha`),
     'the worker answer did not reach its parent',
   );
