@@ -33,7 +33,7 @@ import type {
 const args = process.argv.slice(2);
 if (args.includes('--help')) {
   console.log(
-    'Usage: node test/live/native-antigravity-agent.ts [--model MODEL]\nThree bounded Gemini turns on the low variant of the Antigravity worker default. Requires agy native login and --antigravity-setup.',
+    'Usage: node test/live/native-antigravity-agent.ts [--model MODEL]\nThree bounded Gemini turns on the low variant of the Antigravity worker default. Requires agy native login.',
   );
   process.exit(0);
 }

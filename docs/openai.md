@@ -7,7 +7,7 @@ OpenAI models provide direct Responses requests while Claude Code runs the tool 
 1. Install the core and OpenAI plugins. See [docs/installation.md](installation.md).
 2. Run `/multi-core:login openai`.
 3. Complete the official Codex ChatGPT login in your browser.
-4. Run `/reload-plugins` or start a new session so the model picker and workers load.
+4. Start a new session so the model picker and workers load.
 
 Codex stores the ChatGPT login in its `auth.json`. Credential renewal is CLI-owned. The gateway asks Codex to renew an expiring login and retries one HTTP authentication rejection. Run `codex login` when renewal fails.
 

@@ -67,6 +67,21 @@ export async function connectProviders(
   return providers;
 }
 
+/**
+ * The providers a session was asked for (its enabled provider plugins, or
+ * `MULTI_ENABLED_PROVIDERS`) that brought no models: signed out, or their CLI missing.
+ */
+export function providersWithoutModels(
+  loaded: readonly LoadedProvider[],
+  providers: ConnectedProviders,
+) {
+  const selected = enabledProviders();
+  return loaded
+    .filter(({ manifest }) => selected?.includes(manifest.name))
+    .filter(({ manifest }) => !providers[manifest.name]?.rows(false).length)
+    .map(({ manifest }) => manifest);
+}
+
 /** Every native harness releases its locks and child processes before the gateway exits. */
 export async function closeHarnesses(providers: ConnectedProviders) {
   for (const { harness } of Object.values(providers)) {

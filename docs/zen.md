@@ -5,13 +5,12 @@ OpenCode Zen models use direct API requests while Claude Code owns tools, permis
 ## Setup
 
 1. Install the core and Zen plugins. See [docs/installation.md](installation.md).
-2. Run `/multi-core:login zen`.
-3. Open a separate terminal and run the connection command shown by the skill;
-   the helper prompts for the key there without echoing it.
-4. Run `/reload-plugins` or start a new session so Zen models and workers load.
+2. Save a Zen API key with OpenCode's own sign-in, in your own terminal:
+   `opencode auth login`, then choose OpenCode Zen (or `/connect` inside OpenCode). Or set
+   `OPENCODE_API_KEY` in Claude Code's environment.
+3. Start a new session so Zen models and workers load.
 
-Zen uses an API key stored in OpenCode's auth store. The writer requests mode
-`0600` on POSIX; Windows access is governed by filesystem ACLs.
+Zen uses the API key in OpenCode's auth store; Multi only reads it.
 
 | Platform | Default auth file |
 | --- | --- |
@@ -19,7 +18,7 @@ Zen uses an API key stored in OpenCode's auth store. The writer requests mode
 | Windows | `%XDG_DATA_HOME%\opencode\auth.json`, or `%USERPROFILE%\.local\share\opencode\auth.json` (OpenCode 1.1 and newer); the older `%LOCALAPPDATA%\opencode\auth.json` is read when only it exists |
 | Any platform with an override | The path in `OPENCODE_AUTH_FILE` |
 
-`OPENCODE_API_KEY` can provide the key for a process. The connection helper preserves other provider entries in the OpenCode auth store.
+`OPENCODE_API_KEY`, when set, is used instead of the store.
 
 ## Models
 

@@ -92,13 +92,14 @@ selectable.
 | --- | --- | --- |
 | OpenAI | `/multi-core:login openai` | Codex's official ChatGPT login |
 | Cursor | `/multi-core:login cursor` | Official Cursor SDK browser login |
-| OpenCode Zen | `/multi-core:login zen` | OpenCode auth or an API key |
-| Antigravity | `/multi-core:login antigravity` | The official `agy` login and scoped hook |
-| Grok | `/multi-core:login grok` | The official Grok Build account login |
+| OpenCode Zen | `opencode auth login` (choose OpenCode Zen) | A Zen API key in OpenCode's store, or `OPENCODE_API_KEY` |
+| Antigravity | `agy`'s own sign-in | The official `agy` login |
+| Grok | `grok login` | The official Grok Build account login |
 
-Zen key entry and Grok's sign-in run in your own terminal; the skill gives you the
-command. After connecting any provider, run `/reload-plugins` or start a new session so
-its models and workers are discovered.
+Every login belongs to the provider; Multi reads it and finds `codex`, `agy` and `grok` on
+your `PATH`. Run Zen's and Grok's sign-in in your own terminal. A session names each
+enabled provider that brought no models, and the command to fix it, when it starts. After
+signing in, start a new session so the provider's models and workers are discovered.
 
 ## Update
 

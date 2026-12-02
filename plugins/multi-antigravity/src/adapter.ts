@@ -61,15 +61,6 @@ const adapter: ProviderAdapter = {
     };
   },
   commands: {
-    '--antigravity-setup': {
-      help: 'install the scoped native permission hook',
-      async run() {
-        await installAntigravityHook();
-        console.log(
-          'Antigravity native permission hook installed. Native login remains owned by agy.',
-        );
-      },
-    },
     '--antigravity-models': {
       help: 'inspect the official Antigravity CLI catalog (native login required)',
       async run() {
@@ -79,15 +70,6 @@ const adapter: ProviderAdapter = {
   },
   environment: {
     MULTI_ANTIGRAVITY: '1 enables native Antigravity models and workers for a launch by hand',
-  },
-  account: {
-    verb: 'login',
-    run(args, { command }) {
-      if (args.length) {
-        throw new Error('Unsupported login arguments');
-      }
-      return command('--antigravity-setup');
-    },
   },
 };
 

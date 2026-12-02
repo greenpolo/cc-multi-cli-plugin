@@ -5,7 +5,7 @@
   "order": 40,
   "runs": "native Grok Build CLI",
   "endpoint": "grok",
-  "unavailable": "Grok is unavailable. Install Grok Build, run grok login, and relaunch.",
+  "signIn": "install Grok Build and run grok login",
   "usage": {
     "name": "Grok Build",
     "url": "https://x.ai/build",
