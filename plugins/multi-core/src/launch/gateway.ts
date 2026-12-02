@@ -1,6 +1,5 @@
-// The gateway a session runs against, started the same way for the terminal launcher
-// (launcher.ts, which then starts Claude Code) and for a desktop session (serve.ts, which
-// hands the running gateway to the mod that started it).
+// The gateway a session runs against, started by serve.ts, which hands it to the mod that
+// started it.
 
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -21,7 +20,7 @@ import type { GatewayEvent } from '../gateway/server/server.ts';
 import { createNativeGateway } from '../gateway/server/server.ts';
 import { withoutGateway } from '../install/process.ts';
 import { gatewayEnvironment } from './environment.ts';
-import { type FrontDoorFiles, prepareFrontDoor } from './front-door.ts';
+import { prepareFrontDoor, writeCommandEnv } from './front-door.ts';
 import { filterPicker, type LaunchSettings, mergeSettings, pickerSettings } from './picker.ts';
 import {
   type CallerSettings,
@@ -38,12 +37,10 @@ export interface GatewayOptions {
   loaded: Promise<readonly LoadedProvider[]>;
   providers: ConnectedProviders;
   pluginInventory: PluginPermissionInventory;
-  /** Whether Claude itself is signed in to Anthropic. */
-  anthropic: boolean;
   /** The workspace whose worker permissions are read first. */
   cwd: string;
-  /** How the front door is set up (launch/front-door.ts); left out, it never opens. */
-  frontDoor?: (server: Server, settingsDir: string) => Promise<FrontDoorFiles | undefined>;
+  /** Opens the front door (launch/front-door.ts), true when it did; left out, it never opens. */
+  frontDoor?: (server: Server) => boolean;
   /** A gateway its mod started ends when the mod asks (`/multi/mod/stop`). */
   onStop?: () => void;
 }
@@ -55,7 +52,8 @@ export interface OpenGateway {
   settings: LaunchSettings;
   /** A private folder that lives as long as the gateway. */
   settingsDir: string;
-  frontDoor: FrontDoorFiles | undefined;
+  /** Whether Claude reaches this gateway as its HTTPS proxy. */
+  frontDoor: boolean;
   /** What the session's Claude Code runs with to reach this gateway. */
   environment: NodeJS.ProcessEnv;
   /** Ends every connection, run and file of this gateway. */
@@ -101,7 +99,7 @@ export async function openGateway(options: GatewayOptions): Promise<OpenGateway>
   const server = createNativeGateway({
     receipts,
     token,
-    enabledProviders,
+    enabledProviders: enabledProviders(),
     modBridge,
     providers,
     signaturePrefixes: (await options.loaded).flatMap(
@@ -110,7 +108,6 @@ export async function openGateway(options: GatewayOptions): Promise<OpenGateway>
     permissionModes,
     // A launch inside another Multi session forwards to the user's own upstream, not the outer gateway.
     anthropicBaseUrl: withoutGateway(process.env).ANTHROPIC_BASE_URL || undefined,
-    blockAnthropic: !options.anthropic,
     onEvent: traceEvent,
     onStop: options.onStop,
   });
@@ -131,14 +128,16 @@ export async function openGateway(options: GatewayOptions): Promise<OpenGateway>
     if (address === null || typeof address === 'string') {
       throw new Error('Gateway did not bind a local port.');
     }
-    const frontDoor = await options.frontDoor?.(server, settingsDir);
+    const origin = withoutGateway(process.env);
+    const frontDoor = options.frontDoor?.(server) ?? false;
+    const commandEnvFile = await writeCommandEnv(settingsDir, origin);
     return {
       port: address.port,
       token,
       settings,
       settingsDir,
       frontDoor,
-      environment: gatewayEnvironment(address.port, token, options.anthropic, frontDoor),
+      environment: gatewayEnvironment(origin, address.port, token, frontDoor, commandEnvFile),
       close,
     };
   } catch (error) {
@@ -147,10 +146,9 @@ export async function openGateway(options: GatewayOptions): Promise<OpenGateway>
   }
 }
 
-/** The front door with a certificate of the launch's own, or the installed one. */
-export function frontDoorFor(anthropic: boolean, certificate?: ServerCertificate) {
-  return (server: Server, settingsDir: string) =>
-    prepareFrontDoor(server, settingsDir, withoutGateway(process.env), anthropic, certificate);
+/** The front door with the installed certificate this session's Claude trusts. */
+export function frontDoorFor(certificate: ServerCertificate) {
+  return (server: Server) => prepareFrontDoor(server, withoutGateway(process.env), certificate);
 }
 
 function traceEvent(event: GatewayEvent) {

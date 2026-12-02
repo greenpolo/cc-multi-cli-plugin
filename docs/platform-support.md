@@ -24,7 +24,8 @@ registered with the interactive logon type.
 `npm run test:live:desktop` passed on Windows 11 with the desktop app's bundled Claude
 Code 2.1.330, through the front door and through `ANTHROPIC_BASE_URL`. macOS desktop
 sessions have no recorded run; set `MULTI_DESKTOP_CLAUDE` to the app's bundled Claude
-Code there. See [installation](installation.md#claude-desktop-app).
+Code there. A desktop session runs the same gateway as a terminal one; its `PATH` may
+hold no Node until a terminal session has recorded one. See [installation](installation.md).
 
 ## Platform notes
 

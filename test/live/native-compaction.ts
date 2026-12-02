@@ -1,15 +1,15 @@
 // Opt-in live contract: real compaction boundaries, memory, tools, and disk resume.
 // Uses subscriptions and synthetic data only. Each turn starts a fresh gateway/CLI.
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { terminateProcessTree } from '../../plugins/multi-core/src/gateway/util/process-tree.ts';
 import { MODELS } from '../../plugins/multi-openai/src/models.ts';
 import { isolatedEnvironment } from './environment.ts';
+import { multiSpawn } from './session.ts';
 
 interface Event {
   type: string;
@@ -51,9 +51,6 @@ const target = {
   traceModel: selection.model,
 };
 const model = target.model;
-const launcher = fileURLToPath(
-  new URL('../../plugins/multi-core/src/launcher.ts', import.meta.url),
-);
 const artifacts = await mkdtemp(path.join(tmpdir(), 'native-compaction-'));
 const cwd = path.join(artifacts, 'workspace');
 await mkdir(cwd);
@@ -113,11 +110,8 @@ async function turn(
   if (automatic) {
     (env as NodeJS.ProcessEnv).CLAUDE_AUTOCOMPACT_PCT_OVERRIDE = '50';
   }
-  const child = spawn(
-    process.execPath,
+  const child = multiSpawn(
     [
-      launcher,
-      '--',
       '-p',
       '--output-format',
       'stream-json',

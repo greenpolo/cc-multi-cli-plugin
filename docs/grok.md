@@ -8,11 +8,11 @@ Install the plugin as described in [docs/installation.md](installation.md), then
 sign in with the official flow:
 
 ```text
-/multi-grok:login
+/multi-core:login grok
 ```
 
-From a checkout, the equivalent is `grok login` followed by a normal launch.
-`--grok-models` prints the catalog. The gateway uses the CLI's own account
+The equivalent is `grok login` in your own terminal, then `/reload-plugins`.
+`/multi-core:login --grok-models` prints the catalog. The gateway uses the CLI's own account
 credential for inference. Multi's usage reader loads the native auth file to
 check key and refresh-token presence and access-token expiry, but does not use
 those credentials for direct inference or expose them in usage responses.

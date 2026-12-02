@@ -10,7 +10,7 @@
 // worker's parent receives the worker's last message.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,7 +25,7 @@ import {
 import { terminateProcessTree } from '../../plugins/multi-core/src/gateway/util/process-tree.ts';
 import {
   certificateFiles,
-  installedCertificate,
+  trustedCertificate,
 } from '../../plugins/multi-core/src/launch/certificate.ts';
 import { isolatedEnvironment } from './environment.ts';
 
@@ -56,13 +56,14 @@ const invoke = (args: string[]) => executableInvocation(claudePath, args);
 const cwd = await mkdtemp(path.join(os.tmpdir(), 'native-streaming-'));
 await writeFile(path.join(cwd, 'notes.txt'), 'alpha\nbeta\ngamma\n');
 await writeFile(path.join(cwd, 'more.txt'), 'delta\n');
-// As the desktop app's sessions do once setup installed the front door's certificate.
+// As sessions do once an earlier session installed the front door's certificate.
+const trustFile = certificateFiles().trust;
 const settingsFile = path.join(cwd, 'settings.json');
 await writeFile(
   settingsFile,
   JSON.stringify(
-    (await installedCertificate())
-      ? { env: { NODE_EXTRA_CA_CERTS: certificateFiles().trust } }
+    (await trustedCertificate(await readFile(trustFile, 'utf8').catch(() => undefined)))
+      ? { env: { NODE_EXTRA_CA_CERTS: trustFile } }
       : {},
   ),
   { mode: 0o600 },
@@ -105,8 +106,8 @@ async function claude(name: string, prompt: string, mainModel: string, tools: st
     cwd,
     detached: process.platform !== 'win32',
     env: isolatedEnvironment({
-      // A session the mod serves, as the desktop app starts one.
-      CLAUDE_CODE_ENTRYPOINT: 'claude-desktop',
+      // A print run the mod serves.
+      MULTI_SERVE: '1',
       ANTHROPIC_BASE_URL: 'https://api.anthropic.com',
       NODE_USE_SYSTEM_CA: '1',
       USERPROFILE: process.env.USERPROFILE,

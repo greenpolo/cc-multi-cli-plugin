@@ -1,6 +1,6 @@
 # Usage and receipts
 
-Run `/multi-usage` inside `claude-multi` to open the native Claude Mods usage
+Run `/multi-usage` in a Multi session to open the native Claude Mods usage
 pane. It starts with an overview of all five providers. Select a provider for
 quota, billing, and session token details; select **Receipts** for completed
 worker and main-turn records. Use the buttons or left/right arrows to switch
@@ -23,22 +23,22 @@ inference. Account results are cached for 30 seconds; Refresh requests fresh dat
 A failed provider lookup does not prevent the others from displaying. The only
 slash command is `/multi-usage`; receipts and billing live within its menu.
 
-Runtime totals cover requests observed by this gateway process; restarting the
-launcher starts a new in-memory view. Claude subscription passthrough is not included in these totals.
+Runtime totals cover requests observed by this session's gateway; a new session or
+`/reload-plugins` starts a new in-memory view. Claude subscription passthrough is not included in these totals.
 
 ## Saving receipts
 
-Set `MULTI_RECEIPTS_FILE` to an existing directory's file path before launching:
+Set `MULTI_RECEIPTS_FILE` to an existing directory's file path before starting Claude:
 
 ```sh
-MULTI_RECEIPTS_FILE="$PWD/usage.jsonl" claude-multi
+MULTI_RECEIPTS_FILE="$PWD/usage.jsonl" claude
 ```
 
 In PowerShell:
 
 ```powershell
 $env:MULTI_RECEIPTS_FILE = Join-Path $PWD "usage.jsonl"
-claude-multi
+claude
 ```
 
 The gateway appends one JSON line when a worker invocation or main turn finishes.
@@ -52,7 +52,7 @@ Receipts contain no prompts, responses, tool arguments, or credentials. File err
 are reported on stderr without failing inference. A normal shutdown drains queued
 writes and marks unfinished invocations incomplete. Abrupt process termination can
 lose pending records; this is a local accounting aid, not an exactly-once billing
-ledger. Use separate files per concurrent launcher process when collecting a fleet.
+ledger. Use separate files per concurrent session when collecting a fleet.
 
 ## Understanding the numbers
 
@@ -68,7 +68,7 @@ cumulative counters across continuations. Estimates remain a fallback when nativ
 counts are unavailable. These runtime counts do not establish a monetary charge.
 
 Cursor billed usage in the menu is a separate, provider-owned view covering each native agent's
-lifetime, potentially including previous launcher sessions. Local billing entries
+lifetime, potentially including previous sessions. Local billing entries
 are per turn, rather than gateway requests. Costs are in USD cents; missing cost
 means not yet available, while a reported zero can represent included usage. Billing
 may settle after a run ends, so query again later if needed. See the
@@ -95,5 +95,5 @@ The third-party `antigravity-auth` package and its separate credential store are
 not needed. See Google's [headless CLI documentation](https://antigravity.google/docs/cli/headless/).
 
 Quota percentages and credit balances are not API dollar charges. Account snapshots
-include activity outside this launcher. Changes between snapshots cannot establish
+include activity outside this session. Changes between snapshots cannot establish
 an individual worker's charge, especially when several workers share an account.

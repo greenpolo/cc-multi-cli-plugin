@@ -78,7 +78,7 @@ function isCmdSafeArgument(value: string): boolean {
   return !CMD_UNSAFE.test(value);
 }
 
-export class UnsafeCommandArgumentError extends Error {
+class UnsafeCommandArgumentError extends Error {
   readonly code = 'EUNSAFEARG';
   readonly argument: string;
   constructor(argument = '') {

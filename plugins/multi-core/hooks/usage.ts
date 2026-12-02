@@ -37,7 +37,9 @@ export const register = (on: Parameters<Register>[0], _options?: Parameters<Regi
     const session = await $.session.id();
     const response = dashboard(accepted(await fetchUsage($, session)));
     if (!response) {
-      return { text: 'Multi usage is unavailable. Launch this session with claude-multi.' };
+      return {
+        text: 'Multi usage is unavailable: the Multi gateway is not running in this session.',
+      };
     }
     // The pane draws from this state: writing it redraws an open pane without an invalidate.
     await update($, usagePanes, (held) =>

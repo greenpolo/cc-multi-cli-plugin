@@ -108,7 +108,7 @@ export class ProviderUsageDashboard {
           return {
             ...row,
             status: 'disabled',
-            summary: 'Not enabled in this launcher',
+            summary: 'Plugin not enabled',
             details: [],
           };
         }

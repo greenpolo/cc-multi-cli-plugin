@@ -1,35 +1,24 @@
 ---
 name: uninstall
-description: Remove Multi startup files while preserving provider credentials.
+description: Remove what Multi wrote outside its plugins, before uninstalling them.
 disable-model-invocation: true
 allowed-tools: Bash
 ---
 
-Run:
-
-Linux/macOS (POSIX shell):
+Run, with this plugin's root:
 
 ```sh
-"$HOME/.local/share/multi-cli/bin/multi" uninstall
+node "${CLAUDE_PLUGIN_ROOT}/plugins/multi-core/src/uninstall.ts"
 ```
 
-Windows PowerShell:
+On Windows PowerShell use `"$env:CLAUDE_PLUGIN_ROOT/plugins/multi-core/src/uninstall.ts"`,
+and in cmd `"%CLAUDE_PLUGIN_ROOT%\plugins\multi-core\src\uninstall.ts"`.
 
-```powershell
-& "$HOME/.local/share/multi-cli/bin/multi.cmd" uninstall
-```
+It restores Claude's user settings (the `env.NODE_EXTRA_CA_CERTS` entry and the
+`multi/` rows of `modelPicker`), deletes Multi's certificate and state under
+`~/.local/share/multi-cli`, removes Antigravity's `multi-cli-antigravity` hook, and
+removes a `claude-multi` command an earlier release installed. Report each "Not
+undone" line it prints. Provider logins stay with their providers.
 
-Windows cmd:
-
-```bat
-"%USERPROFILE%\.local\share\multi-cli\bin\multi.cmd" uninstall
-```
-
-Use the command for the target shell; Windows installs `.cmd` and `.ps1` shims,
-not an extensionless executable.
-
-After a successful exit, report that Multi startup files and its marked shell
-block were removed. If the helper fails, report the failure instead.
-Provider credentials remain in their provider stores. The command does not remove
-Claude plugins; tell the user to remove those through `/plugin` when needed.
-Never accept credentials in chat.
+Then tell the user to remove the Multi plugins with `/plugin` and start a new
+session: this session keeps using Multi's gateway until it ends.

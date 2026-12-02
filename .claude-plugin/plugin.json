@@ -6,7 +6,7 @@
   },
   "license": "Apache-2.0",
   "name": "multi-core",
-  "description": "Shared Multi gateway, setup, status and reversible Claude startup integration.",
+  "description": "Shared Multi gateway, started inside each Claude Code session.",
   "skills": "./plugins/multi-core/skills",
   "hooks": "./plugins/multi-core/hooks/hooks.json",
   "types": "./plugins/multi-core/types/multi-core.d.ts"

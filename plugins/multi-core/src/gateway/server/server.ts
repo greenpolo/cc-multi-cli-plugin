@@ -131,7 +131,7 @@ export interface GatewayOptions {
   providers?: Readonly<Record<string, GatewayProvider>>;
   /** Reasoning-signature prefixes providers write; they mean nothing to Anthropic and are stripped. */
   signaturePrefixes?: readonly string[];
-  /** No Anthropic credentials: block Anthropic passthrough. */
+  /** Block Anthropic passthrough (live checks that must never reach Claude). */
   blockAnthropic?: boolean;
   permissionModes?: PermissionModes;
   modBridge?: ModBridge;

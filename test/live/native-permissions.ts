@@ -5,12 +5,13 @@ import { appendFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { parseArgs, stripVTControlCharacters } from 'node:util';
 import { hookCommand } from '../../plugins/multi-antigravity/src/hooks.ts';
 import { isolatedEnvironment } from './environment.ts';
 import type { HookInput, TranscriptEntry } from './native-events.ts';
 import { pty, skipIfPtyUnsupported } from './native-pty.ts';
+import { pluginRoot } from './session.ts';
 
 const { values } = parseArgs({
   options: { model: { type: 'string' }, mode: { type: 'string' }, help: { type: 'boolean' } },
@@ -73,9 +74,7 @@ for (const model of models) {
       [
         '-c',
         pty,
-        process.execPath,
-        fileURLToPath(new URL('../../plugins/multi-core/src/launcher.ts', import.meta.url)),
-        '--',
+        'claude',
         prompt,
         '--model',
         model,
@@ -93,6 +92,8 @@ for (const model of models) {
         '--disable-slash-commands',
         '--debug-file',
         debugFile,
+        '--plugin-dir',
+        pluginRoot,
       ],
       {
         cwd,

@@ -155,7 +155,7 @@ function refuse(socket: Duplex, status: string) {
 }
 
 /**
- * Serve CONNECT on the gateway's server. `env` is the launcher's own environment, whose
+ * Serve CONNECT on the gateway's server. `env` is the gateway's own environment, whose
  * proxy settings the tunnels honor.
  */
 export function openFrontDoor(

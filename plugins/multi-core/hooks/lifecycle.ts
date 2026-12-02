@@ -6,15 +6,16 @@ import type {
   MultiCoreUsagePane,
 } from '../types/multi-core.d.ts';
 import { shortStep, stepText, workerName } from './brand.ts';
-import { stopServed } from './desktop.ts';
 import { forgetKey, getJson, isActive, postJson, type Wire } from './gateway.ts';
 import { isHarnessModel, isMultiModel } from './provider.ts';
 import { type RowsClient, syncDisplayTools } from './rows.ts';
+import { stopServed } from './serve.ts';
 import { withBounded } from './state.ts';
 
 // State values are named where they are read: the engine's scan reads an atom's plugin and key
 // from this file's own source, not across an import.
 const policy = atom({ plugin: 'multi-core', key: 'policy' } as const, {} as MultiCorePolicy);
+const servedGateway = atom({ plugin: 'multi-core', key: 'servedGateway' } as const, '');
 const agentModels = atom(
   { plugin: 'multi-core', key: 'agentModels' } as const,
   {} as Record<string, string>,
@@ -245,9 +246,10 @@ export const register = (on: Parameters<Register>[0], _options: Parameters<Regis
       stopPoll(key);
     }
     await forgetSession($, event.sessionId, next.signal);
-    // A desktop session's gateway (desktop.ts) ends with it; after a `/clear` or a resume
-    // the same process goes on under another session and keeps it.
-    if (!['clear', 'resume'].includes(event.reason) && (await $.env.get('MULTI_DESKTOP_GATEWAY'))) {
+    // The gateway this mod started (serve.ts) ends with the session; after a `/clear` or a
+    // resume the same process goes on under another session and keeps it. A gateway it
+    // inherited belongs to another session and is never stopped from here.
+    if (!['clear', 'resume'].includes(event.reason) && (await servesOwnGateway($))) {
       await postJson(
         wire($),
         '/multi/mod/stop',
@@ -259,6 +261,12 @@ export const register = (on: Parameters<Register>[0], _options: Parameters<Regis
     return next(event);
   });
 };
+
+/** Whether the gateway this session points at is the one this process's mod started. */
+async function servesOwnGateway($: EngineInterface): Promise<boolean> {
+  const url = await $.env.get('MULTI_MOD_GATEWAY_URL');
+  return Boolean(url) && url === (await read($, servedGateway));
+}
 
 /** Forgets everything the hooks held for the session that ended, here and in the gateway. */
 async function forgetSession($: EngineInterface, sessionId: string, signal: AbortSignal) {
