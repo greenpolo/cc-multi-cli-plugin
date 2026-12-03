@@ -425,7 +425,10 @@ export function createNativeGateway({
       // The run's outcome was fixed before they arrived: once it ends, they reach the
       // CLI as a turn of their own, as Claude Code resumes a finished agent.
       await live.run.done;
-      return handleHarness(withMessages(exchange, late), provider);
+      // A run that failed reports its failure on this request instead.
+      if (live.run.succeeded) {
+        return handleHarness(withMessages(exchange, late), provider);
+      }
     }
     return serveStep(exchange, live.run, live.step, deliverHandback);
   }

@@ -143,6 +143,11 @@ export class StepRun {
     return this.result !== undefined || this.failure !== undefined;
   }
 
+  /** The run ended with a result, not a failure. */
+  get succeeded(): boolean {
+    return this.result !== undefined;
+  }
+
   /** Settles once the run has ended, either way. */
   get done(): Promise<void> {
     return this.ended.promise;

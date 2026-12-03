@@ -93,7 +93,7 @@ not grant permission to a run.
 
 A main agent can message a running Gemini worker with Claude Code's own SendMessage, as
 it does a Claude subagent. Claude Code delivers the message at the worker's next tool
-round; Multi writes it to the running agy's inbox file, and a second global hook entry,
+round; Multi writes it to the running agy's inbox folder (one file per message), and a second global hook entry,
 `PreInvocation`, hands it to agy's model as a user message before its next model call
 (agy's `injectSteps`). A message the turn ended without reading becomes the next agy turn
 on the same conversation, streamed into the same reply. agy's own `send_message` only

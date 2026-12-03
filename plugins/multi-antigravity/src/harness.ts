@@ -480,13 +480,25 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
   ): Promise<AntigravityRunResult> {
     let outcome = first;
     while (mailbox && outcome.result.status === 'SUCCESS') {
-      const late = await agy.takeInbox();
+      let late = await agy.takeInbox();
       if (!late.length) {
-        break;
+        // Closed, the mailbox takes nothing more; one last look finds what came meanwhile.
+        mailbox.close();
+        late = await agy.takeInbox();
+        if (!late.length) {
+          break;
+        }
+        mailbox.open((text) => agy.post(text));
       }
+      // agy's own Plan stays on for the run: `/plan` keeps a steering message from
+      // reading as approval of the plan.
       outcome = await next(late.join('\n\n'));
     }
-    mailbox?.close();
+    if (mailbox) {
+      mailbox.close();
+      // A turn that failed leaves nothing for a later turn of this agy to read.
+      await agy.takeInbox();
+    }
     return outcome;
   }
 
