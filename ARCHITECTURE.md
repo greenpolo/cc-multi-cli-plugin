@@ -234,8 +234,8 @@ them and refuses any call without an issued token. The run reaches Claude Code
 step by step, as Claude's own turn does (`server/steps.ts`): each reply ends after
 its rows once more text follows or the run goes quiet, and the engine's next request
 streams the same run on, without a native run of its own. That request is the tool
-round where Claude Code delivers what a main agent sent the run with SendMessage (a
-reminder inside the rows' results): the gateway lifts it out and posts it to the run's
+round where Claude Code delivers what a main agent sent the run with SendMessage (to
+a gateway, a `system` turn after the rows' results): the gateway lifts it out and posts it to the run's
 mailbox (`harness/mailbox.ts`), and a harness that can hands it to its CLI mid-run.
 Antigravity does so through agy's own `PreInvocation` hook, which adds it as a user
 message before agy's next model call; what the turn ended without reading becomes the
