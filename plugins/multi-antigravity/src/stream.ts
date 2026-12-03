@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { appendFileSync } from 'node:fs'; // STEER-TRACE
 import { appendFile, mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
@@ -271,6 +272,12 @@ export class AntigravityProcess {
    * before the model's next call (agy's own `PreInvocation` hook, `injectSteps`).
    */
   post(text: string) {
+    if (process.env.MULTI_STEER_TRACE) {
+      appendFileSync(
+        process.env.MULTI_STEER_TRACE ?? '',
+        `${JSON.stringify({ t: Date.now(), pid: process.pid, at: 'agy.post', file: this.inboxFile })}\n`,
+      );
+    } // STEER-TRACE
     this.inboxWrites = this.inboxWrites
       .then(() => appendFile(this.inboxFile, `${JSON.stringify(text)}\n`, { mode: 0o600 }))
       .catch(() => {
@@ -284,7 +291,14 @@ export class AntigravityProcess {
    */
   async takeInbox(): Promise<string[]> {
     await this.inboxWrites;
-    return takeInbox(this.inboxFile);
+    const left = await takeInbox(this.inboxFile);
+    if (process.env.MULTI_STEER_TRACE) {
+      appendFileSync(
+        process.env.MULTI_STEER_TRACE ?? '',
+        `${JSON.stringify({ t: Date.now(), pid: process.pid, at: 'agy.leftover', count: left.length })}\n`,
+      );
+    } // STEER-TRACE
+    return left;
   }
 
   /** Ends agy's input so it saves and exits; a stuck agy is killed after a grace period. */

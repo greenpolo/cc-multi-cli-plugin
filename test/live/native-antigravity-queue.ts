@@ -2,17 +2,20 @@
 // agy reach the turn it is running? One agy turn per mode, on the worker default model's
 // low variant: agy waits with its own wait tool six times, and after its first step a
 // second line tells it to stop. `--settings` mode starts agy with queuedMessages
-// "send-immediately"; `plain` starts it without. A turn that stops early read the line
-// mid-turn; one that waits six times and then answers in a second turn queued it.
+// "send-immediately"; `plain` starts it without; `hook` writes no line but drops the
+// message in the inbox Multi's PreInvocation hook reads (installed from this checkout, as
+// every Multi run does), to check that hook alone. A turn that stops early read the
+// message mid-turn; one that waits six times and then answers in a second turn queued it.
 //
-// Usage: node test/live/native-antigravity-queue.ts [immediate|plain ...]
+// Usage: node test/live/native-antigravity-queue.ts [hook|immediate|plain ...]
 
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { appendFile, mkdtemp, readdir, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { antigravityEnvironment } from '../../plugins/multi-antigravity/src/cli.ts';
+import { ensureAntigravityHooks } from '../../plugins/multi-antigravity/src/hooks.ts';
 import {
   antigravityDefaultWorkerModel,
   discoverAntigravityModels,
@@ -23,7 +26,8 @@ import {
 } from '../../plugins/multi-core/src/gateway/util/executable.ts';
 import { terminateProcessTree } from '../../plugins/multi-core/src/gateway/util/process-tree.ts';
 
-const modes = process.argv.slice(2).length ? process.argv.slice(2) : ['immediate', 'plain'];
+const modes = process.argv.slice(2).length ? process.argv.slice(2) : ['hook', 'immediate'];
+await ensureAntigravityHooks();
 const models = await discoverAntigravityModels();
 const defaultId = antigravityDefaultWorkerModel(models.map(({ id }) => id));
 assert(defaultId, 'agy advertises no Gemini model');
@@ -53,7 +57,8 @@ async function probe(mode: string) {
       ? ['--settings', JSON.stringify({ queuedMessages: 'send-immediately' })]
       : []),
   ];
-  const env = antigravityEnvironment({});
+  const inbox = path.join(cwd, 'turn.inbox');
+  const env = antigravityEnvironment(mode === 'hook' ? { MULTI_ANTIGRAVITY_INBOX: inbox } : {});
   const invocation = executableInvocation(
     resolveExecutable('agy', { env }),
     args,
@@ -81,7 +86,11 @@ async function probe(mode: string) {
     if (sentAt === undefined && line.includes('step_update')) {
       sentAt = -1;
       setTimeout(() => {
-        send(steer);
+        if (mode === 'hook') {
+          appendFile(inbox, `${JSON.stringify(steer)}\n`);
+        } else {
+          send(steer);
+        }
         sentAt = Date.now() - started;
       }, 1500);
     }
@@ -95,7 +104,7 @@ async function probe(mode: string) {
       }
       results.push({ at, text: JSON.stringify(event.result ?? event).slice(0, 400) });
       // The answer to the steering line: in this turn, or in a second one.
-      if (/PINEAPPLE/.test(line) || results.length >= 2) {
+      if (/PINEAPPLE/.test(line) || results.length >= 2 || mode === 'hook') {
         child.stdin.end();
       }
     } catch {
@@ -129,6 +138,10 @@ async function probe(mode: string) {
     console.log(`  result at ${result.at} ms: ${result.text}`);
   }
   console.log(`  lines naming wait_5_seconds at: ${waits.join(', ')} ms`);
+  if (mode === 'hook') {
+    // The hook takes the inbox by renaming it; a leftover means it never ran or never took it.
+    console.log(`  inbox folder after the turn: ${(await readdir(cwd)).join(', ')}`);
+  }
   const first = results[0]?.text ?? '';
   console.log(
     /PINEAPPLE/.test(first)

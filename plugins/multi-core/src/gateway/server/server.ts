@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { appendFileSync } from 'node:fs'; // STEER-TRACE
 import type { Server } from 'node:http';
 import http from 'node:http';
 import { Readable } from 'node:stream';
@@ -421,6 +422,12 @@ export function createNativeGateway({
     live.run.answer(exchange.toolAnswers);
     // What the main agent sent the run while it worked goes to the running CLI.
     const late = (exchange.runMessages ?? []).filter((text) => !live.run.post(text));
+    if (process.env.MULTI_STEER_TRACE) {
+      appendFileSync(
+        process.env.MULTI_STEER_TRACE ?? '',
+        `${JSON.stringify({ t: Date.now(), pid: process.pid, at: 'post', posted: exchange.runMessages?.length ?? 0, late: late.length, supported: live.run.mailbox.supported, settled: live.run.settled })}\n`,
+      );
+    } // STEER-TRACE
     if (late.length && live.run.mailbox.supported) {
       // The run's outcome was fixed before they arrived: once it ends, they reach the
       // CLI as a turn of their own, as Claude Code resumes a finished agent.
