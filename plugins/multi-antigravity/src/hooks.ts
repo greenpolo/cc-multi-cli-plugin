@@ -78,18 +78,16 @@ function antigravityHookDefinition(platform: NodeJS.Platform = process.platform)
       },
     ],
     // Before each model call: what the main agent sent the running turn (`inbox-hook.ts`).
+    // Unlike the tool events, agy takes this event's handlers as a flat list; a grouped
+    // entry fails the whole file, the permission hook with it (agy 1.5.23).
     PreInvocation: [
       {
-        hooks: [
-          {
-            type: 'command',
-            command:
-              platform === 'win32'
-                ? inbox
-                : `if [ -n "\${MULTI_ANTIGRAVITY_INBOX+x}" ]; then ${inbox}; fi`,
-            timeout: 10,
-          },
-        ],
+        type: 'command',
+        command:
+          platform === 'win32'
+            ? inbox
+            : `if [ -n "\${MULTI_ANTIGRAVITY_INBOX+x}" ]; then ${inbox}; fi`,
+        timeout: 10,
       },
     ],
   };
