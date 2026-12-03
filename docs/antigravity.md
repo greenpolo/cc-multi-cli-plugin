@@ -89,6 +89,18 @@ The hook command uses a POSIX shell guard on Linux, macOS, and other Unix hosts.
 Windows invokes Node directly because a shell is not assumed. Native config does
 not grant permission to a run.
 
+### Messages from the main agent
+
+A main agent can message a running Gemini worker with Claude Code's own SendMessage, as
+it does a Claude subagent. Claude Code delivers the message at the worker's next tool
+round; Multi writes it to the running agy's inbox file, and a second global hook entry,
+`PreInvocation`, hands it to agy's model as a user message before its next model call
+(agy's `injectSteps`). A message the turn ended without reading becomes the next agy turn
+on the same conversation, streamed into the same reply. agy's own `send_message` only
+reaches agents inside the same agy, so it cannot carry a message from Claude Code. The
+hook runs before every model call of any agy; without Multi's inbox variable it does
+nothing (on Windows it still starts Node to find that out).
+
 ## One agy per conversation
 
 agy runs in its stream-json input mode (`--input-format stream-json`), started the first

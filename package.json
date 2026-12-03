@@ -21,6 +21,7 @@
     "test:live:antigravity-plan": "node test/live/native-antigravity-plan.ts",
     "test:live:streaming": "node test/live/native-streaming.ts",
     "test:live:claude-tools": "node test/live/native-streaming.ts --subagent",
+    "test:live:steering": "node test/live/native-streaming.ts --steer",
     "test:live:grok": "node test/live/native-grok.ts",
     "test:live:session": "node test/live/native-session.ts",
     "test:live:desktop": "node test/live/native-session.ts --desktop",

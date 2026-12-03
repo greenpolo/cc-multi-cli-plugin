@@ -15,6 +15,7 @@ export { boundedWait, CliHarness, digest, harnessFailure } from '../gateway/harn
 export { archiveHarnessReply, commitHarnessResponse } from '../gateway/harness/completion.ts';
 export type { HarnessEvent, HarnessExchange } from '../gateway/harness/exchange.ts';
 export { ExchangeRegistry, replayPersisted } from '../gateway/harness/exchange.ts';
+export type { RunMailbox } from '../gateway/harness/mailbox.ts';
 export {
   continuation,
   harnessHistoryHash,

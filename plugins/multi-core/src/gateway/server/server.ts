@@ -67,8 +67,10 @@ import {
 } from './anthropic.ts';
 import { viaFrontDoor } from './front-door.ts';
 import type {
+  ContentBlock,
   MessagesRequest,
   MessagesResponse,
+  RequestMessage,
   ServedReply,
   StopReason,
   TerminalEmit,
@@ -311,6 +313,7 @@ export function createNativeGateway({
           exchange.permissionContext,
           observe,
           offer?.tools,
+          run.mailbox,
         )
         .finally(() => offer?.close())
         .then(
@@ -407,6 +410,25 @@ export function createNativeGateway({
       },
     });
   }
+  /** A request that continues a live run: the run's next step, with what it carried. */
+  async function continueRun(
+    exchange: ProviderRequest,
+    live: { run: StepRun; step: number },
+    provider: string,
+    deliverHandback: boolean,
+  ) {
+    // What Claude Code answered the tools the run called goes back to the waiting run.
+    live.run.answer(exchange.toolAnswers);
+    // What the main agent sent the run while it worked goes to the running CLI.
+    const late = (exchange.runMessages ?? []).filter((text) => !live.run.post(text));
+    if (late.length && live.run.mailbox.supported) {
+      // The run's outcome was fixed before they arrived: once it ends, they reach the
+      // CLI as a turn of their own, as Claude Code resumes a finished agent.
+      await live.run.done;
+      return handleHarness(withMessages(exchange, late), provider);
+    }
+    return serveStep(exchange, live.run, live.step, deliverHandback);
+  }
   /**
    * The engine ran a step's display rows and asks for the run's next step: the
    * run streams on from there. No provider is called for it, so the rows' results
@@ -423,9 +445,7 @@ export function createNativeGateway({
     const provider = routeOf(external);
     const live = steps.continuation(harnessScope(exchange), provider, ids);
     if (live) {
-      // What Claude Code answered the tools the run called goes back to the waiting run.
-      live.run.answer(exchange.toolAnswers);
-      return serveStep(exchange, live.run, live.step, deliverHandback);
+      return continueRun(exchange, live, provider, deliverHandback);
     }
     const recorded = await harnessFor(provider)
       ?.recordedResponse?.(harnessScope(exchange), followUpContext(exchange))
@@ -853,10 +873,8 @@ export function createNativeGateway({
       if (url.pathname.startsWith('/multi/mod/')) {
         return handleMod(req, res, url, parsed);
       }
-      const { body, raw, followUp, answers, deliverHandback, handbackKind } = displayRowsRemoved(
-        url,
-        request,
-      );
+      const { body, raw, followUp, answers, messages, deliverHandback, handbackKind } =
+        displayRowsRemoved(url, request);
       const external = externalModel(body.model);
       assertProviderEnabled(external, enabledProviders);
       assertStatelessRequest(parsed, external);
@@ -881,6 +899,7 @@ export function createNativeGateway({
         abort,
         agentId,
         toolAnswers: answers,
+        runMessages: messages,
         emit,
         startStream: () => replies.startStream(body.stream),
         keepAlive: () => replies.keepAlive(body.stream),
@@ -909,4 +928,30 @@ async function closingReply(
     return withHandback(reply, recordedReport(reply) ?? '');
   }
   return planApprovalOffered(body) ? await withPlanApproval(reply, body) : reply;
+}
+
+/**
+ * The request as a new turn that carries `texts`: messages a native run could no longer
+ * take mid-run, as the user turn Claude Code would resume a finished agent with.
+ */
+function withMessages(exchange: ProviderRequest, texts: readonly string[]): ProviderRequest {
+  const messages = exchange.body.messages ?? [];
+  const delivered: ContentBlock[] = texts.map((text) => ({ type: 'text', text }));
+  const last = messages.at(-1);
+  const next: RequestMessage[] =
+    last?.role === 'user'
+      ? [
+          ...messages.slice(0, -1),
+          {
+            ...last,
+            content: [
+              ...(typeof last.content === 'string'
+                ? [{ type: 'text', text: last.content }]
+                : last.content),
+              ...delivered,
+            ],
+          },
+        ]
+      : [...messages, { role: 'user', content: delivered }];
+  return { ...exchange, body: { ...exchange.body, messages: next } };
 }

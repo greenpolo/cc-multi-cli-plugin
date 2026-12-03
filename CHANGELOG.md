@@ -8,6 +8,12 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 
 Multi starts with plain `claude`: install the plugins, run `/reload-plugins`, and it works. The `claude-multi` launcher is gone.
 
+- **A main agent can steer a running Gemini worker.** SendMessage to a background
+  worker on an Antigravity model now reaches it mid-run, as it reaches a Claude subagent:
+  Gemini reads it before its next model call, through a second Multi hook entry in agy's
+  global hooks (`PreInvocation`). Before, the message was dropped. A native run's steps
+  also end when the run goes quiet after an action, so Claude Code takes each tool round
+  as it happens. Cursor and Grok workers do not take mid-run messages yet.
 - **A Gemini main agent can spawn Claude subagents.** With an Antigravity model in
   `/model`, Gemini can call Claude Code's own Agent tool. Claude Code runs the subagent
   as it does for Claude (its row, transcript, permissions, background runs and Esc), on

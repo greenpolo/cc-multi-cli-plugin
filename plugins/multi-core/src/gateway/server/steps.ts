@@ -2,6 +2,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { isToolCallId, type ToolAnswer } from '../claude-tools/offer.ts';
+import { RunMailbox } from '../harness/mailbox.ts';
 import {
   FollowUpRefused,
   followUpFallback,
@@ -36,6 +37,13 @@ const callBase = 2_000_000;
 const callSettleMs = 250;
 /** Indices of the blocks that continue one a call ended, above those. */
 const continuedBase = 3_000_000;
+/**
+ * How long a step stays open after its last display row while the run writes nothing:
+ * rows a CLI reports together share a step, and a run that goes quiet after them (its
+ * model thinking) lets Claude Code take that tool round now, as Claude's own turn would.
+ * That round is when Claude Code delivers a message the main agent sent the run.
+ */
+const rowSettleMs = 500;
 
 type ToolUse = Extract<ResponseContentBlock, { type: 'tool_use' }>;
 type PendingCall = { resolve: (answer: ToolAnswer) => void; reject: (error: unknown) => void };
@@ -114,6 +122,10 @@ export class StepRun {
   private tentative: number | undefined;
   private grace: NodeJS.Timeout | undefined;
   private settle: NodeJS.Timeout | undefined;
+  private rowsQuiet: NodeJS.Timeout | undefined;
+  private readonly ended = Promise.withResolvers<void>();
+  /** Messages Claude Code sends the run while it works; its harness opens this if it can. */
+  readonly mailbox = new RunMailbox();
   private result: MessagesResponse | undefined;
   private failure: { error: unknown } | undefined;
 
@@ -129,6 +141,20 @@ export class StepRun {
 
   get settled(): boolean {
     return this.result !== undefined || this.failure !== undefined;
+  }
+
+  /** Settles once the run has ended, either way. */
+  get done(): Promise<void> {
+    return this.ended.promise;
+  }
+
+  /**
+   * A message Claude Code delivered to the run at a tool round: handed to the running
+   * CLI, or false when the run can take none (its harness has no way, or its outcome is
+   * already fixed), and the message then needs a turn of its own.
+   */
+  post(text: string): boolean {
+    return !this.settled && !this.signal.aborted && this.mailbox.post(text);
   }
 
   /** The run's content events, from the harness. */
@@ -314,6 +340,7 @@ export class StepRun {
   }
 
   private started(index: number, block: ResponseContentBlock, source = index) {
+    clearTimeout(this.rowsQuiet);
     this.blocks.set(index, {
       block: block.type === 'tool_use' ? { ...block, input: {} } : structuredClone(block),
       json: '',
@@ -386,6 +413,27 @@ export class StepRun {
       return;
     }
     this.forward(index, event);
+    if (isDisplayRow(state.block)) {
+      this.quietAfterRows();
+    }
+  }
+
+  /** Ends the current step once the run stays quiet after its rows (`rowSettleMs`). */
+  private quietAfterRows() {
+    clearTimeout(this.rowsQuiet);
+    this.rowsQuiet = setTimeout(() => {
+      const step = this.current;
+      if (this.settled || step.closed || !step.rows.length || this.calls.size > 0) {
+        return;
+      }
+      if ([...this.blocks.values()].some((state) => state.open)) {
+        return;
+      }
+      this.close(this.steps.length - 1);
+      this.steps.push({ blocks: [], rows: [], closed: false, final: false });
+      this.awaitNext();
+    }, rowSettleMs);
+    this.rowsQuiet.unref();
   }
 
   /** Ends step `index` once no further call joins it: Claude Code can only run a finished reply. */
@@ -400,6 +448,11 @@ export class StepRun {
     this.close(this.steps.length - 1);
     this.steps.push({ blocks: [], rows: [], closed: false, final: false });
     this.assign(index, this.steps.length - 1);
+    this.awaitNext();
+  }
+
+  /** The step just opened must be asked for in time, or the run stops. */
+  private awaitNext() {
     // While Claude Code runs a tool the run called, it asks for nothing; that is no stall.
     const waiting = this.settled || this.calls.size > 0;
     if (!waiting && ![...this.attachments].some((a) => a.step === this.steps.length - 1)) {
@@ -493,6 +546,8 @@ export class StepRun {
 
   private finish(result: MessagesResponse) {
     clearTimeout(this.grace);
+    clearTimeout(this.rowsQuiet);
+    this.mailbox.close();
     this.dropCalls(new Error('The native run ended before its tool call was answered'));
     if (!this.blocks.size) {
       // A harness that answered without streaming its content (a cached reply).
@@ -500,12 +555,14 @@ export class StepRun {
     }
     this.tentative = undefined;
     this.result = result;
-    if (this.current.rows.length) {
+    // A step closed after its rows leaves the next one empty until the run writes more.
+    if (this.current.rows.length || !this.current.blocks.length) {
       // The turn's last message must say something; this opens the last step.
       this.ingest([{ type: 'text', text: followUpFallback }], syntheticBase + this.steps.length);
     }
     this.current.final = true;
     this.close(this.steps.length - 1);
+    this.ended.resolve();
   }
 
   private ingest(content: readonly ResponseContentBlock[], base = 0) {
@@ -529,8 +586,11 @@ export class StepRun {
 
   private fail(error: unknown) {
     clearTimeout(this.grace);
+    clearTimeout(this.rowsQuiet);
+    this.mailbox.close();
     this.dropCalls(error);
     this.failure = { error };
+    this.ended.resolve();
     for (const attachment of [...this.attachments]) {
       if (!this.steps[attachment.step]?.closed) {
         attachment.done = true;

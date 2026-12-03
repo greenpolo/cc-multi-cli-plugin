@@ -25,6 +25,7 @@ import {
   interruptedNotice,
   NativeActionTracker,
   type OfferedTools,
+  type RunMailbox,
   safeText,
   stderrDiagnostics,
   TOOLS_RUN,
@@ -325,39 +326,51 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
       const started = Date.now();
       let outcome: Awaited<ReturnType<typeof agy.run>>;
       let failed = true;
+      const onEvent = (event: AntigravityStreamEvent) => {
+        watch?.(event);
+        this.eventText(
+          event,
+          response,
+          { actions, calls },
+          (text) => {
+            streamed += text;
+          },
+          (conversationId) => {
+            session.saved.conversationId = conversationId;
+            session.saved.interrupted = true;
+            initConversationId = conversationId;
+            // Best-effort durability write: if the gateway crashes before a
+            // terminal result arrives, the next request resumes this native
+            // conversation with the interrupted notice instead of starting a
+            // fresh one. Fired here, not awaited here, so it never blocks the
+            // stream; awaited below before the terminal result is processed.
+            initSave = this.store.save(session).catch(() => {
+              // The run continues regardless of a failed durability write.
+            });
+          },
+        );
+      };
+      // What the main agent sends while the turn runs reaches agy's model at its next
+      // call; a compaction turn is no one's to steer.
+      const mailbox = context.compaction === undefined ? turn.mailbox : undefined;
+      mailbox?.open((text) => agy.post(text));
       try {
         outcome = await settleOrAbort(
           agy.run({
             ...this.turnInput(prepared.prompt, runPolicy, plan),
             signal,
             toolRun,
-            onEvent: (event) => {
-              watch?.(event);
-              this.eventText(
-                event,
-                response,
-                { actions, calls },
-                (text) => {
-                  streamed += text;
-                },
-                (conversationId) => {
-                  session.saved.conversationId = conversationId;
-                  session.saved.interrupted = true;
-                  initConversationId = conversationId;
-                  // Best-effort durability write: if the gateway crashes before a
-                  // terminal result arrives, the next request resumes this native
-                  // conversation with the interrupted notice instead of starting a
-                  // fresh one. Fired here, not awaited here, so it never blocks the
-                  // stream; awaited below before the terminal result is processed.
-                  initSave = this.store.save(session).catch(() => {
-                    // The run continues regardless of a failed durability write.
-                  });
-                },
-              );
-            },
+            onEvent,
           }),
           signal,
           'Antigravity native run',
+        );
+        outcome = await this.answerLateMessages(agy, mailbox, outcome, (text) =>
+          settleOrAbort(
+            agy.run({ ...this.turnInput(text, runPolicy, plan), signal, toolRun, onEvent }),
+            signal,
+            'Antigravity native run',
+          ),
         );
         failed = outcome.result.status !== 'SUCCESS';
         if (context.nativeCompaction) {
@@ -366,6 +379,7 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
           });
         }
       } finally {
+        mailbox?.close();
         this.processes.release(agy, { failed });
         // The save the turn's start fired settles before any other save of this session.
         await initSave;
@@ -452,6 +466,30 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
   }
 
   /** What agy is sent for the turn: on a Plan turn, its own `/plan`. */
+  /**
+   * Messages the main agent sent that the turn ended before agy's model could read: each
+   * batch is the conversation's next turn on the same agy, streamed into the same reply,
+   * as Claude reads such a message before its turn is over. The mailbox closes once
+   * nothing is left, so what comes later is the gateway's to deliver.
+   */
+  private async answerLateMessages(
+    agy: AntigravityProcess,
+    mailbox: RunMailbox | undefined,
+    first: AntigravityRunResult,
+    next: (text: string) => Promise<AntigravityRunResult>,
+  ): Promise<AntigravityRunResult> {
+    let outcome = first;
+    while (mailbox && outcome.result.status === 'SUCCESS') {
+      const late = await agy.takeInbox();
+      if (!late.length) {
+        break;
+      }
+      outcome = await next(late.join('\n\n'));
+    }
+    mailbox?.close();
+    return outcome;
+  }
+
   private turnInput(
     prompt: string,
     runPolicy: ReturnType<typeof policyForRun>,

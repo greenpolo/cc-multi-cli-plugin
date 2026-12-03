@@ -49,6 +49,14 @@ const namePattern = /^[A-Za-z0-9_-]+$/;
  */
 const issuedId = /^toolu_multi_[a-f0-9]{32}$/;
 const reminderOnly = /^(?:\s*<system-reminder>[\s\S]*?<\/system-reminder>\s*)*$/;
+/**
+ * A message Claude Code delivers to an agent at its next tool round: a reminder,
+ * inside that round's tool result, that opens by saying who sent a message while the
+ * agent was working (Claude Code 2.1.335: "The coordinator sent a message while you
+ * were working:" for a main agent's SendMessage to a running subagent).
+ */
+const deliveredMessage =
+  /<system-reminder>\s*[^\n<]*sent a message while you were working:[\s\S]*?<\/system-reminder>/g;
 
 /**
  * The last step's text when a run ended on its rows; a turn's last message must say
@@ -614,6 +622,22 @@ export function displayFollowUp(body: MessagesRequest): string[] | undefined {
     return undefined;
   }
   return results.map((block) => String(block.tool_use_id));
+}
+
+/**
+ * The messages Claude Code delivered with a request that continues a native run: what
+ * a main agent sent the run while it worked, which Claude Code put in the results of
+ * the run's display rows. Each is the reminder as Claude Code wrote it, so the CLI
+ * reads what Claude would.
+ */
+export function rowMessages(body: MessagesRequest): string[] {
+  const turns = (body.messages ?? []).filter((message) => message.role !== 'system');
+  const rows = displayIds(turns.slice(-2, -1));
+  return (blocks(turns.at(-1)) ?? []).flatMap((block) =>
+    block.type === 'tool_result' && rows.has(String(block.tool_use_id))
+      ? (resultText(block.content).match(deliveredMessage) ?? [])
+      : [],
+  );
 }
 
 function resultText(content: unknown): string {
