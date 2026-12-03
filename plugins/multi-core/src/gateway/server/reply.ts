@@ -1,4 +1,3 @@
-import { appendFileSync } from 'node:fs'; // STEER-TRACE
 // How a gateway reply and a failure reach Claude Code.
 
 import { randomUUID } from 'node:crypto';
@@ -101,12 +100,6 @@ export function displayRowsRemoved(
   const answers = followUp ? toolCallAnswers(request.body) : undefined;
   // What a main agent sent the run while it worked, delivered with this tool round.
   const messages = followUp && harness ? rowMessages(request.body) : [];
-  if (process.env.MULTI_STEER_TRACE) {
-    appendFileSync(
-      process.env.MULTI_STEER_TRACE ?? '',
-      `${JSON.stringify({ t: Date.now(), pid: process.pid, at: 'request', model: request.body.model, followUp: followUp?.length, messages: messages.length, said: JSON.stringify(request.body.messages?.at(-1) ?? '').includes('while you were working'), last: JSON.stringify(request.body.messages?.at(-1) ?? '').slice(0, 600) })}\n`,
-    );
-  } // STEER-TRACE
   const withoutRows = withoutDisplayTools(request.body, { calls: Boolean(harness) });
   const body = harness
     ? withoutPlanApprovalCalls(withoutHarnessHandback(withoutRows))

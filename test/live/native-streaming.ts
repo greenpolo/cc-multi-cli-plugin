@@ -127,10 +127,6 @@ async function claude(
       // The Antigravity adapter connects only where this is set.
       MULTI_ANTIGRAVITY: '1',
       CLAUDE_CODE_MAX_TURNS: '12',
-      // STEER-TRACE
-      ...(process.env.MULTI_STEER_TRACE
-        ? { MULTI_STEER_TRACE: process.env.MULTI_STEER_TRACE }
-        : {}),
     }),
     stdio: ['ignore', 'pipe', 'pipe'],
   });

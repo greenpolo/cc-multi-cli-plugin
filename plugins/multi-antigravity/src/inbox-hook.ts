@@ -1,4 +1,3 @@
-import { appendFileSync } from 'node:fs'; // STEER-TRACE
 import { pathToFileURL } from 'node:url';
 import { takeInbox } from './inbox.ts';
 
@@ -16,12 +15,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     }
     const file = process.env.MULTI_ANTIGRAVITY_INBOX;
     const messages = file ? await takeInbox(file) : [];
-    if (process.env.MULTI_STEER_TRACE) {
-      appendFileSync(
-        process.env.MULTI_STEER_TRACE ?? '',
-        `${JSON.stringify({ t: Date.now(), pid: process.pid, at: 'hook', file, taken: messages.length })}\n`,
-      );
-    } // STEER-TRACE
     if (messages.length) {
       console.log(
         JSON.stringify({ injectSteps: messages.map((userMessage) => ({ userMessage })) }),

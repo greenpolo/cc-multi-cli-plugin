@@ -105,6 +105,7 @@ the provider is signed in. For Claude Mods hook or surface changes, also run
 | `npm run test:live:antigravity-plan` | Plan through agy's `/plan` delivered as Claude's `ExitPlanMode`, the approved build, and Claude's `/compact` running agy's `/compact` | `agy` login |
 | `npm run test:live:streaming` | An Antigravity run reaches Claude Code step by step as it happens (`--worker`: a worker's last message reaches its parent) | `agy` login (`--worker`: also Claude) |
 | `npm run test:live:claude-tools` | The streaming check plus an Antigravity main agent spawning a Claude subagent with Claude Code's Agent tool (`-- --long`: the subagent runs past agy's default 180 s tool timeout) | `agy` and Claude login |
+| `npm run test:live:antigravity-queue` | agy alone: whether a line written to a running stream-json agy reaches that turn, with and without `queuedMessages: send-immediately` (on 1.5.23 it waits for the turn to end) | `agy` login |
 | `npm run test:live:steering` | A Claude main agent redirects a background Antigravity worker mid-run with SendMessage | `agy` and Claude login |
 | `npm run test:live:grok` | Grok Build CLI harness | Grok Build login |
 | `npm run test:live:session` | A plain `claude` session served by the mod: an OpenAI worker, the front door (Remote Control path) once a session installed its certificate, a Bash command without the gateway's variables, and the gateway ending with the session | Claude and Codex login |
