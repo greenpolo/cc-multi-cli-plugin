@@ -20,7 +20,7 @@
     "test:live:antigravity-stream": "node test/live/native-antigravity-stream.ts",
     "test:live:antigravity-plan": "node test/live/native-antigravity-plan.ts",
     "test:live:streaming": "node test/live/native-streaming.ts",
-    "test:live:claude-tools": "node test/live/native-streaming.ts --subagent",
+    "test:live:claude-tools": "node test/live/native-streaming.ts --subagent --subagent-steer --subagent-kill",
     "test:live:steering": "node test/live/native-streaming.ts --steer",
     "test:live:antigravity-queue": "node test/live/native-antigravity-queue.ts",
     "test:live:grok": "node test/live/native-grok.ts",

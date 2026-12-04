@@ -1,15 +1,8 @@
 // The entry file provider folders import core through (see AGENTS.md).
 // For providers whose own CLI or SDK runs the tools: the shared harness runtime.
 
-export type { OfferedTools } from '../gateway/claude-tools/offer.ts';
-export {
-  OFFERED_TOOLS,
-  TOOL_SERVER,
-  TOOLS_RUN,
-  TOOLS_RUN_FILE,
-  TOOLS_URL,
-  toolRelayCommand,
-} from '../gateway/claude-tools/offer.ts';
+export type { TaskNotice } from '../gateway/claude-tools/notices.ts';
+export type { AgentType, OfferedTools, ToolAnswer } from '../gateway/claude-tools/offer.ts';
 export type { CliTurn } from '../gateway/harness/cli.ts';
 export { boundedWait, CliHarness, digest, harnessFailure } from '../gateway/harness/cli.ts';
 export { archiveHarnessReply, commitHarnessResponse } from '../gateway/harness/completion.ts';
@@ -51,3 +44,10 @@ export {
   textContentBlock,
 } from '../gateway/harness/session.ts';
 export type { DerivedMirror } from '../gateway/mod/display-rows.ts';
+export type {
+  DoorAccess,
+  DoorKey,
+  DoorRequest,
+  DoorTap,
+  ProviderDoorHandler,
+} from '../gateway/server/provider-door.ts';

@@ -44,6 +44,8 @@ const continuedBase = 3_000_000;
  * That round is when Claude Code delivers a message the main agent sent the run.
  */
 const rowSettleMs = 500;
+/** What a parked reply says when the run wrote nothing before it waited. */
+const parkedText = 'Waiting for its subagents.';
 
 type ToolUse = Extract<ResponseContentBlock, { type: 'tool_use' }>;
 type PendingCall = { resolve: (answer: ToolAnswer) => void; reject: (error: unknown) => void };
@@ -65,7 +67,14 @@ type BlockState = {
   source: number;
 };
 
-type Step = { blocks: number[]; rows: string[]; closed: boolean; final: boolean };
+type Step = {
+  blocks: number[];
+  rows: string[];
+  closed: boolean;
+  final: boolean;
+  /** Ended as a turn's end while the run waits on its background agents (`park`). */
+  parked?: boolean;
+};
 
 /** One request a step is served on. */
 export type StepSink = {
@@ -128,11 +137,60 @@ export class StepRun {
   readonly mailbox = new RunMailbox();
   private result: MessagesResponse | undefined;
   private failure: { error: unknown } | undefined;
+  /** The step Claude Code's next request takes up, while the run waits parked. */
+  private parkedStep: number | undefined;
 
   constructor(scope: string, provider: string, request: string) {
     this.scope = scope;
     this.provider = provider;
     this.request = request;
+    this.mailbox.parker = () => this.park();
+  }
+
+  /**
+   * The run ended Claude Code's reply as a turn's end and waits on background agents;
+   * the next request of its scope resumes it (`resume`), even once it has finished.
+   */
+  get parked(): boolean {
+    return this.parkedStep !== undefined;
+  }
+
+  /** The step a request resuming the parked run is served. */
+  resume(): number {
+    const step = this.parkedStep ?? this.steps.length - 1;
+    this.parkedStep = undefined;
+    this.mailbox.resumed();
+    return step;
+  }
+
+  /**
+   * Ends the current step as a turn's end while the run goes on: its CLI now waits only
+   * on background agents Claude Code runs, and Claude Code wakes its main agent with
+   * their notices in a new request, as it would a Claude main agent. A step with rows
+   * waits for them to close first; a step Claude Code already runs is not this one.
+   */
+  private park() {
+    if (this.settled || this.signal.aborted || this.parked || this.calls.size > 0) {
+      return;
+    }
+    const step = this.current;
+    if (step.closed || step.rows.length) {
+      return;
+    }
+    this.endOpenBlocks();
+    const visible = step.blocks.some((index) => {
+      const block = this.blocks.get(index)?.block;
+      return block?.type === 'text' && block.text.trim();
+    });
+    if (!visible) {
+      this.ingest([{ type: 'text', text: parkedText }], syntheticBase + this.steps.length);
+    }
+    clearTimeout(this.grace);
+    clearTimeout(this.rowsQuiet);
+    this.current.parked = true;
+    this.close(this.steps.length - 1);
+    this.steps.push({ blocks: [], rows: [], closed: false, final: false });
+    this.parkedStep = this.steps.length - 1;
   }
 
   get signal(): AbortSignal {
@@ -265,6 +323,10 @@ export class StepRun {
    * newer turn's, and stays.
    */
   abortIfIdle(reason: string) {
+    // A parked run waits between turns on purpose.
+    if (this.parked) {
+      return;
+    }
     if (![...this.attachments].some((attachment) => !attachment.done)) {
       this.abort(reason);
     }
@@ -459,7 +521,7 @@ export class StepRun {
   /** The step just opened must be asked for in time, or the run stops. */
   private awaitNext() {
     // While Claude Code runs a tool the run called, it asks for nothing; that is no stall.
-    const waiting = this.settled || this.calls.size > 0;
+    const waiting = this.settled || this.calls.size > 0 || this.parked;
     if (!waiting && ![...this.attachments].some((a) => a.step === this.steps.length - 1)) {
       clearTimeout(this.grace);
       this.grace = setTimeout(() => this.abort('No request continued the native run'), graceMs);
@@ -526,7 +588,7 @@ export class StepRun {
       role: 'assistant',
       model: result?.model ?? attachment.sink.model,
       content,
-      stop_reason: step.final ? 'end_turn' : 'tool_use',
+      stop_reason: step.final || step.parked ? 'end_turn' : 'tool_use',
       stop_sequence: null,
       // Only the last step reports the turn: a step's own count would add up K times,
       // and a context count between steps could start a compaction mid-run.

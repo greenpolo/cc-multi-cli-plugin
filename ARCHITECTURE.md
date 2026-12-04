@@ -47,7 +47,7 @@ Inside core, `src/gateway/` groups its files by job:
 | `providers/` | Provider manifests and adapters, agent definitions and the worker model catalog, and the permission record and settings readers. |
 | `direct/` | Translation for providers whose models Claude Code drives (Responses, conversation, tools, token estimates). |
 | `harness/` | The shared runtime of the CLI and SDK harnesses: session store, exchanges, process runner, progress, responses, notices. |
-| `claude-tools/` | The tool bridge: Claude Code's own tools offered to a native CLI, and the relay a CLI starts to reach them. |
+| `claude-tools/` | Claude Code's Agent, SendMessage and TaskStop as a harness calls them for its CLI, and the `<task-notification>` reader. |
 | `util/` | Helpers with no Multi logic in them. |
 
 ```text
@@ -168,40 +168,43 @@ as Claude keeps its default. Effort is never part of a model name: a worker runs
 effort Claude Code sends for it (the Agent call's `effort`, else the session's), which
 Multi passes through untouched and the provider validates.
 
-## Claude Code tools in a native CLI
+## Claude subagents in a native CLI
 
-A native CLI runs its own tools, so the model in it cannot call Claude Code's. The tool
-bridge (`gateway/claude-tools/`) offers it the few it has no equivalent of; today that is
-`Agent`, so a Gemini main agent can spawn Claude (or any provider's) subagents. It uses
-the one extension point every CLI has, an MCP server in the CLI's own config, and needs
-no plugin on the CLI's side:
+A CLI with its own subagent tools gets Claude Code's subagents as subagents of its own,
+so its model uses the tools it was trained on. Today that is Antigravity: each Claude Code
+agent type is an agy agent, `claude-<type>` (a "stand-in", `multi-antigravity/src/stand-ins.ts`).
 
-1. A provider whose adapter sets `claudeTools` points its CLI's MCP config at the relay
-   (`claude-tools/relay.ts`), a stdio process that holds no tool and no state.
-2. For each native run, the gateway takes the offered tools from the tool list Claude Code
-   sent with the request (name, description and schema as Claude Code declares them, and
-   only what its rules grant), opens an offer under a random token, and hands the harness
-   two environment variables for the CLI (`MULTI_TOOLS_URL`, `MULTI_TOOLS_RUN`). The relay
-   the CLI starts inherits them and forwards each MCP message to `/multi/tools`. Without
-   them (the CLI used on its own) the relay offers nothing.
-3. A `tools/call` is not run by the gateway. `StepRun.call` writes a real tool use into the
-   run's reply and ends the step (calls made together share one, as parallel tool uses
-   do). Claude Code runs the tool as its own: its row, its permission prompt, its hooks,
-   its subagent transcript. The request that answers the step carries the result, which
-   `StepRun.answer` returns to the waiting MCP call, and the run streams on.
+1. **The provider door** (`server/provider-door.ts`). A provider that declares `door` gets
+   a key per CLI process: `HTTPS_PROXY=http://<key>@127.0.0.1:<port>` and a certificate
+   for the hosts it reads. CONNECT with a key to one of those hosts ends in TLS in the
+   gateway; every request goes to the provider's handler, which answers it itself or
+   passes it on to its host untouched (watching the reply, decoded, if it likes). Any other
+   host is a byte tunnel, through the person's own proxy when one is set. A CONNECT
+   without a key is the front door's. The CLI stays signed in to its own service and the
+   gateway never reads its credentials.
+2. **Harness tools** (`claude-tools/offer.ts`). When Claude Code sends its Agent tool, the
+   harness may call `Agent`, `SendMessage` and `TaskStop` in process (`OfferedTools.call`).
+   A call is not run by the gateway: `StepRun.call` writes a real tool use into the run's
+   reply and ends the step, Claude Code runs it as its own (its row, permission prompt,
+   hooks and transcript), and the answer returns to the harness when the request that
+   carries it arrives. An Agent call naming a provider's model is normalized as one from
+   any other model is (`worker-models.ts`).
+3. **Notices and parking** (`claude-tools/notices.ts`, `harness/mailbox.ts`). Claude Code
+   reports a background agent with a `<task-notification>` in the main agent's next turn.
+   The gateway hands each to the run (`RunMailbox.notify`). A harness whose CLI now waits
+   only on background agents parks its run (`RunMailbox.park`): the step ends as
+   `end_turn`, as a Claude main agent's turn ends while its agents work, and the run goes
+   on. Claude Code's next request resumes the same run if it carries a notice the run
+   takes; a person's prompt replaces it instead.
 
-The CLI keeps running while Claude Code works, so a run waits for as long as the tool
-takes; a turn that ends meanwhile (Esc) stops the run through the mod's `turn.complete`,
-as between any two steps. An Agent call naming a provider's model is normalized as one
-from any other model is (`worker-models.ts`). The tool uses are real, so they stay in
-Claude's history for Claude and direct providers; a harness request has them removed with
-the display rows, because the CLI's own record already holds each call and its result. A
-worker or a compaction turn is sent no `Agent` tool and is offered nothing. After a
-gateway restart a pending call cannot be answered, and the request that brings its result
-is refused with the follow-up error.
-
-Only Antigravity is wired today. Cursor and Grok take MCP servers from their own config
-too, so wiring one is an entry in its folder; core does not change.
+For agy: Gemini's `invoke_subagent` for a stand-in passes through and is seen; the
+stand-in's first model call starts the Claude agent (`Agent`, in the background) and is
+held open, with an SSE comment every 15 s past agy's 10-minute limit. The notice answers
+the held call with the agent's result, and agy's own idle notice tells Gemini. agy hands a
+subagent a message only between its model calls, so Gemini's `send_message` to a stand-in
+ends the held call at once; the message arrives as the stand-in's next call and goes on as
+`SendMessage`. Gemini's kill closes the held call, which becomes `TaskStop`. A stand-in call
+for an invocation Multi did not see is refused in its answer.
 
 ## Execution contracts per provider
 

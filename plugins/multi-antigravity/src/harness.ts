@@ -24,12 +24,10 @@ import {
   historyRewound,
   interruptedNotice,
   NativeActionTracker,
-  type OfferedTools,
+  type ProviderDoorHandler,
   type RunMailbox,
   safeText,
   stderrDiagnostics,
-  TOOLS_RUN,
-  TOOLS_URL,
   terminalSuffix,
   writeNotices,
 } from '../../multi-core/src/kit/harness.ts';
@@ -51,13 +49,13 @@ import {
   observeAntigravityStep,
 } from './progress.ts';
 import { antigravityHistoryHash, prepareAntigravityRequest } from './request.ts';
+import { ANTIGRAVITY_DOOR_HOSTS, ensureStandIns, StandIns, type StandInTurn } from './stand-ins.ts';
 import {
   type AntigravityProcess,
   AntigravityProcesses,
   type AntigravityProcessSpec,
   type AntigravityTurnPolicy,
 } from './stream.ts';
-import { isRelayStep, relayGrants } from './tool-relay.ts';
 
 export type CheckAntigravityPermissions = (
   cwd: string,
@@ -93,16 +91,15 @@ function processSpec(
   model: AntigravityModel,
   agent: string | undefined,
   conversation: string | undefined,
-  tools: OfferedTools | undefined,
+  standIns: string | undefined,
 ): AntigravityProcessSpec {
-  const toolsUrl = tools?.environment[TOOLS_URL];
   return {
     cwd,
     model: model.id,
     effort: modelEffort(model),
     ...(agent ? { agent } : {}),
     ...(conversation ? { conversation } : {}),
-    ...(toolsUrl ? { toolsUrl } : {}),
+    ...(standIns ? { standIns } : {}),
   };
 }
 
@@ -119,20 +116,12 @@ function readShellForRun(policy: AntigravityPolicy, context: PermissionContext) 
   return context.compaction === undefined ? policy.readShell : undefined;
 }
 
-/**
- * A compaction turn is tool-free: nothing is allowed, whatever the catalog adds. An
- * allowlist admits the Claude Code tools the run is offered: Claude Code sent them, so
- * its own rules grant them.
- */
-function allowedForRun(
-  policy: AntigravityPolicy,
-  context: PermissionContext,
-  tools?: OfferedTools,
-) {
+/** A compaction turn is tool-free: nothing is allowed, whatever the catalog adds. */
+function allowedForRun(policy: AntigravityPolicy, context: PermissionContext) {
   if (context.compaction !== undefined) {
     return [];
   }
-  return policy.allowed && [...policy.allowed, ...relayGrants(tools)];
+  return policy.allowed;
 }
 
 function noticeForRun(policy: AntigravityPolicy, context: PermissionContext) {
@@ -142,10 +131,10 @@ function noticeForRun(policy: AntigravityPolicy, context: PermissionContext) {
 }
 
 /** What a turn passes to agy's hook, and the notice it opens with. */
-function policyForRun(policy: AntigravityPolicy, context: PermissionContext, tools?: OfferedTools) {
+function policyForRun(policy: AntigravityPolicy, context: PermissionContext) {
   return {
     nativeDenied: deniedForRun(policy, context),
-    nativeAllowed: allowedForRun(policy, context, tools) ?? null,
+    nativeAllowed: allowedForRun(policy, context) ?? null,
     nativeReadShell: readShellForRun(policy, context) ?? null,
     notice: noticeForRun(policy, context),
   };
@@ -159,6 +148,13 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
   private readonly agentsDirectory: string;
   private readonly brainDirectory: string;
   private unindexedSteps = 0;
+  /** Each agy's stand-ins, by its key through the provider door. */
+  private readonly standIns = new Map<string, StandIns>();
+  /** agy's model calls come through the provider door; stand-ins answer their own. */
+  readonly door: ProviderDoorHandler = {
+    hosts: ANTIGRAVITY_DOOR_HOSTS,
+    handle: async (request) => this.standIns.get(request.key)?.handle(request),
+  };
 
   constructor(
     models: readonly AntigravityModel[],
@@ -282,8 +278,8 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
       const prepared = prepareAntigravityRequest({ ...body, messages }, model.id, {
         ...customAgent(context),
         plan,
-        tools: turn.tools,
       });
+      const standInTurn = await this.standInTurn(turn, plan);
       // A custom Claude agent's body replaces agy's own system prompt, as it replaces Claude's.
       const agent =
         context.instructions === undefined
@@ -292,7 +288,7 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
       if (session.saved.interrupted) {
         prepared.prompt = `${interruptedNotice(TAG)}\n\n${prepared.prompt}`;
       }
-      const runPolicy = policyForRun(policy, context, turn.tools);
+      const runPolicy = policyForRun(policy, context);
       const { notice } = runPolicy;
       const response = new HarnessResponse(body.model ?? model.model, prepared.inputTokens, emit);
       const policyIdentity = digest({
@@ -319,10 +315,16 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
         response.displayRow(block),
       );
       const calls = new HarnessModelCalls();
-      const toolRun = turn.tools?.environment[TOOLS_RUN];
-      const spec = processSpec(cwd, model, agent, session.saved.conversationId, turn.tools);
+      const spec = processSpec(
+        cwd,
+        model,
+        agent,
+        session.saved.conversationId,
+        standInTurn?.digest,
+      );
       const watch = this.observeTurn?.(spec);
-      const agy = await this.processes.acquire(turn.identity, spec, signal, toolRun);
+      const agy = await this.processes.acquire(turn.identity, spec, signal, turn.door);
+      const standIns = standInTurn && this.standInsOf(agy);
       const started = Date.now();
       let outcome: Awaited<ReturnType<typeof agy.run>>;
       let failed = true;
@@ -354,12 +356,12 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
       // call; a compaction turn is no one's to steer.
       const mailbox = context.compaction === undefined ? turn.mailbox : undefined;
       mailbox?.open((text) => agy.post(text));
+      standIns?.bind(standInTurn);
       try {
         outcome = await settleOrAbort(
           agy.run({
             ...this.turnInput(prepared.prompt, runPolicy, plan),
             signal,
-            toolRun,
             onEvent,
           }),
           signal,
@@ -367,7 +369,7 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
         );
         outcome = await this.answerLateMessages(agy, mailbox, outcome, (text) =>
           settleOrAbort(
-            agy.run({ ...this.turnInput(text, runPolicy, plan), signal, toolRun, onEvent }),
+            agy.run({ ...this.turnInput(text, runPolicy, plan), signal, onEvent }),
             signal,
             'Antigravity native run',
           ),
@@ -379,6 +381,7 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
           });
         }
       } finally {
+        standIns?.bind(undefined);
         mailbox?.close();
         this.processes.release(agy, { failed });
         // The save the turn's start fired settles before any other save of this session.
@@ -607,6 +610,48 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
     }
   }
 
+  /**
+   * Claude Code's agent types as agy's own subagents (stand-ins.ts), when Claude Code offers
+   * this turn its Agent tool and agy can run behind the provider door. Plan and compaction
+   * turns start no subagents of Claude's.
+   */
+  private async standInTurn(
+    turn: CliTurn<AntigravityModel>,
+    plan: boolean,
+  ): Promise<(StandInTurn & { digest: string }) | undefined> {
+    const call = turn.tools?.call;
+    const types = turn.tools?.agentTypes ?? [];
+    const { mailbox } = turn;
+    if (
+      !(call && mailbox && turn.door && types.length) ||
+      plan ||
+      turn.context.compaction !== undefined
+    ) {
+      return undefined;
+    }
+    const { names, digest } = await ensureStandIns(types, this.agentsDirectory);
+    return { call, mailbox, types: names, digest };
+  }
+
+  /** The stand-ins of an agy behind the door, kept for as long as that agy runs. */
+  private standInsOf(agy: AntigravityProcess): StandIns | undefined {
+    const key = agy.door?.key;
+    if (!key) {
+      return undefined;
+    }
+    let standIns = this.standIns.get(key);
+    if (!standIns) {
+      const created = new StandIns();
+      this.standIns.set(key, created);
+      void agy.exited.then(() => {
+        created.close();
+        this.standIns.delete(key);
+      });
+      standIns = created;
+    }
+    return standIns;
+  }
+
   async close() {
     await super.close();
     await this.processes.closeAll();
@@ -634,9 +679,6 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
     if (typeof update.text_delta === 'string') {
       add(update.text_delta);
       response.text(update.text_delta);
-      return;
-    }
-    if (isRelayStep(update.tool_name, update.tool_info)) {
       return;
     }
     observeAntigravityStep(update, actions, () => `tool-${++this.unindexedSteps}`);

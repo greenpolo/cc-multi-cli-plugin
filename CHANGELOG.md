@@ -14,15 +14,20 @@ Multi starts with plain `claude`: install the plugins, run `/reload-plugins`, an
   global hooks (`PreInvocation`). Before, the message was dropped. A native run's steps
   also end when the run goes quiet after an action, so Claude Code takes each tool round
   as it happens. Cursor and Grok workers do not take mid-run messages yet.
-- **A Gemini main agent can spawn Claude subagents.** With an Antigravity model in
-  `/model`, Gemini can call Claude Code's own Agent tool. Claude Code runs the subagent
-  as it does for Claude (its row, transcript, permissions, background runs and Esc), on
-  the model the call names (`sonnet`, or any provider's), and the report returns to
-  Gemini mid-run. It works through a small tool bridge in core rather than an Antigravity
-  plugin: every session adds one MCP server entry (`claude_code`) to
-  `~/.gemini/config/mcp_config.json`, which offers the tool only inside a Multi run and
-  which `/multi-core:uninstall` removes. Only `Agent` is offered, and only Antigravity is
-  wired.
+- **A Gemini main agent works with Claude subagents through agy's own subagent tools.**
+  With an Antigravity model in `/model`, each Claude Code agent type is also an agy
+  subagent type, `claude-<type>`. Gemini starts one with `invoke_subagent` and Claude Code
+  runs a real Claude subagent in the background for it (its row, transcript and
+  permissions; agy's tier picks the model: `pro` Opus, `flash` or none Sonnet,
+  `flash_lite` Haiku). agy's own idle notice brings the answer back, `send_message`
+  reaches it mid-run as SendMessage, and `manage_subagents` kill stops it (TaskStop).
+  While Gemini waits only on Claude subagents, the turn ends in Claude Code as a Claude
+  main agent's does, and Claude Code's notification wakes it. For these runs Multi is agy's
+  HTTPS proxy, as it is Claude Code's: agy stays signed in to Google, its own requests pass
+  through untouched, and only the stand-ins' model calls are answered locally. This
+  replaces the MCP tool bridge from earlier in this release: the `claude_code` entry in
+  `~/.gemini/config/mcp_config.json` is removed, and the stand-in agents are written to
+  `~/.gemini/config/agents/claude-*`.
 - **Antigravity stays open between turns.** Each conversation (the `/model` session or a
   Gemini worker) now keeps one `agy` running in its streaming input mode instead of
   starting `agy -p` for every turn, so agy's own slash commands, such as `/plan`, work on

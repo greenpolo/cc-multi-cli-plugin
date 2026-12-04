@@ -1,107 +1,53 @@
-// Claude Code tools a native CLI may call: which ones, and the names both sides know them by.
+// Claude Code tools a native harness may call for its CLI, and the agent types Claude Code offers.
 
 import { randomBytes } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
 import type { MessagesRequest } from '../server/messages.ts';
-import { setBounded } from '../util/bounded.ts';
 import { isRecord } from '../util/record.ts';
 
 /**
- * A native CLI (Antigravity, Cursor, Grok) runs its own tools, so it cannot call Claude
- * Code's. The tools named here are offered to it all the same, through the one extension
- * point every CLI has: an MCP server in its own config (`relay.ts`). A call is not run by
- * the gateway: it becomes a real tool use in the run's reply, Claude Code runs it as its
- * own (its row, its permissions, its transcript), and the result returns to the CLI.
- *
- * Only tools a CLI has no equivalent of belong here, and only ones it can use: a CLI
- * given Claude's whole toolset would hold two of everything, and most of Claude Code's
- * other tools (artifacts, connectors) mean nothing outside it.
+ * Claude Code tools a native harness calls for its CLI, so that a CLI's own subagent tools
+ * can stand for Claude Code subagents: start one in the background, message it, stop it.
+ * A call is not run by the gateway: it becomes a real tool use in the run's reply, Claude
+ * Code runs it as its own (its row, its permissions, its transcript), and the answer
+ * returns to the harness. SendMessage and TaskStop come with Agent: Claude Code may defer
+ * them (no schema in the request) yet runs them all the same.
  */
-export const OFFERED_TOOLS: readonly string[] = ['Agent'];
-
-/** The name a CLI's config gives the relay; its tools appear to the model under it. */
-export const TOOL_SERVER = 'claude_code';
-
-/** What a native run's environment carries so the relay it starts finds this run. */
-export const TOOLS_URL = 'MULTI_TOOLS_URL';
-export const TOOLS_RUN = 'MULTI_TOOLS_RUN';
-/**
- * Where a CLI kept open across runs (Antigravity) names its run instead: a file the
- * harness rewrites with the current run's token before each one, so the relay it started
- * once follows every run.
- */
-export const TOOLS_RUN_FILE = 'MULTI_TOOLS_RUN_FILE';
-export const TOOLS_RUN_HEADER = 'x-multi-tools-run';
-export const TOOLS_PATH = '/multi/tools';
-
-/** One offered tool, as Claude Code itself declares it. */
-export type OfferedTool = {
-  name: string;
-  description: string;
-  inputSchema: Record<string, unknown>;
-};
+export const HARNESS_TOOLS: readonly string[] = ['Agent', 'SendMessage', 'TaskStop'];
 
 /** What Claude Code answered a call with. */
 export type ToolAnswer = { text: string; isError: boolean };
 
-/** The offer of one native run, as its harness receives it. */
+/** One agent type Claude Code's Agent tool offers, as its description lists it. */
+export interface AgentType {
+  name: string;
+  description: string;
+}
+
+/** The offer of one native run whose request Claude Code sent its Agent tool. */
 export type OfferedTools = {
-  /** Claude Code's names for the offered tools. */
-  names: readonly string[];
-  /** Added to the CLI's environment; the relay reads it. */
-  environment: Record<string, string>;
+  /** Calls one of `HARNESS_TOOLS` as a real tool use in the run's reply; settles with Claude Code's answer. */
+  call: (name: string, input: Record<string, unknown>) => Promise<ToolAnswer>;
+  /** The agent types the Agent tool offers. */
+  agentTypes: readonly AgentType[];
 };
 
-/** The offered tools among those Claude Code sent with a request; it sends only what its rules grant. */
-export function offeredTools(tools: MessagesRequest['tools']): OfferedTool[] {
-  if (!Array.isArray(tools)) {
-    return [];
+/**
+ * The agent types in Claude Code's Agent tool description: its `- name: description`
+ * lines. A type name is one token; its description runs to the line's end.
+ */
+export function agentTypes(tools: MessagesRequest['tools']): AgentType[] {
+  const agent = Array.isArray(tools)
+    ? tools.find((tool) => isRecord(tool) && tool.name === 'Agent')
+    : undefined;
+  const description =
+    isRecord(agent) && typeof agent.description === 'string' ? agent.description : '';
+  const types: AgentType[] = [];
+  for (const match of description.matchAll(/^- ([A-Za-z0-9][\w:.-]*): (.+)$/gm)) {
+    if (!types.some((type) => type.name === match[1])) {
+      types.push({ name: match[1], description: match[2].trim() });
+    }
   }
-  return tools.flatMap((tool) =>
-    isRecord(tool) &&
-    typeof tool.name === 'string' &&
-    OFFERED_TOOLS.includes(tool.name) &&
-    isRecord(tool.input_schema)
-      ? [
-          {
-            name: tool.name,
-            description: typeof tool.description === 'string' ? tool.description : '',
-            inputSchema: tool.input_schema,
-          },
-        ]
-      : [],
-  );
-}
-
-/** The command a CLI's MCP config runs: the relay, with the Node that runs this gateway. */
-export function toolRelayCommand(): { command: string; args: string[] } {
-  return {
-    command: process.execPath,
-    args: [fileURLToPath(new URL('./relay.ts', import.meta.url))],
-  };
-}
-
-/** What a run's relay reaches: its offer, and the run that turns a call into a tool use. */
-export type ToolSession = {
-  tools: readonly OfferedTool[];
-  call(name: string, input: unknown): Promise<ToolAnswer>;
-};
-
-const maximumSessions = 256;
-
-/** The open offers, each under a token only its own run's environment holds. */
-export class ToolSessions {
-  private readonly sessions = new Map<string, ToolSession>();
-
-  open(session: ToolSession): { token: string; close: () => void } {
-    const token = randomBytes(24).toString('hex');
-    setBounded(this.sessions, token, session, maximumSessions, 'insertion');
-    return { token, close: () => this.sessions.delete(token) };
-  }
-
-  get(token: string | undefined): ToolSession | undefined {
-    return token ? this.sessions.get(token) : undefined;
-  }
+  return types;
 }
 
 const callId = /^toolu_multi_call_[a-f0-9]{32}$/;
