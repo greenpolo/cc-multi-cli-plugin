@@ -371,7 +371,7 @@ export function createNativeGateway({
         stripWorkerModel(block, remember);
         return run.call(block);
       },
-      agentTypes: agentTypes(tools),
+      agentTypes: agentTypes(exchange.body),
     };
   }
 

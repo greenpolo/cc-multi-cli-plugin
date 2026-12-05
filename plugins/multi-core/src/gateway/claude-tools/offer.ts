@@ -31,23 +31,67 @@ export type OfferedTools = {
   agentTypes: readonly AgentType[];
 };
 
-/**
- * The agent types in Claude Code's Agent tool description: its `- name: description`
- * lines. A type name is one token; its description runs to the line's end.
- */
-export function agentTypes(tools: MessagesRequest['tools']): AgentType[] {
-  const agent = Array.isArray(tools)
-    ? tools.find((tool) => isRecord(tool) && tool.name === 'Agent')
-    : undefined;
-  const description =
-    isRecord(agent) && typeof agent.description === 'string' ? agent.description : '';
+const AGENT_LINE = /^- ([A-Za-z0-9][\w:.-]*): (.+)$/;
+const AGENT_LIST = 'Available agent types for the Agent tool:';
+
+function textsOf(content: unknown): string[] {
+  if (typeof content === 'string') {
+    return [content];
+  }
+  return Array.isArray(content)
+    ? content.flatMap((block) =>
+        isRecord(block) && typeof block.text === 'string' ? [block.text] : [],
+      )
+    : [];
+}
+
+/** The `- name: description` lines that follow `heading` (or start `text`), up to the first other line. */
+function listedTypes(text: string, heading?: string): AgentType[] {
+  const start = heading === undefined ? 0 : text.lastIndexOf(heading);
+  if (start < 0) {
+    return [];
+  }
   const types: AgentType[] = [];
-  for (const match of description.matchAll(/^- ([A-Za-z0-9][\w:.-]*): (.+)$/gm)) {
+  const lines = text.slice(start + (heading?.length ?? 0)).split(/\r?\n/);
+  for (const line of heading === undefined ? lines : lines.slice(1)) {
+    const match = AGENT_LINE.exec(line);
+    if (!match) {
+      if (heading !== undefined && types.length) {
+        break;
+      }
+      continue;
+    }
     if (!types.some((type) => type.name === match[1])) {
       types.push({ name: match[1], description: match[2].trim() });
     }
   }
   return types;
+}
+
+/**
+ * The agent types Claude Code offers. Claude Code 2.1.329 and later list them in a system
+ * message ("Available agent types for the Agent tool:", one `- name: description` line
+ * each); earlier releases listed them in the Agent tool's own description.
+ */
+export function agentTypes(body: MessagesRequest): AgentType[] {
+  const texts = [
+    ...textsOf(body.system),
+    ...(body.messages ?? []).flatMap((message) => textsOf(message.content)),
+  ];
+  for (const text of texts.reverse()) {
+    if (text.includes(AGENT_LIST)) {
+      const types = listedTypes(text, AGENT_LIST);
+      if (types.length) {
+        return types;
+      }
+    }
+  }
+  const agent = Array.isArray(body.tools)
+    ? body.tools.find((tool) => isRecord(tool) && tool.name === 'Agent')
+    : undefined;
+  return isRecord(agent) && typeof agent.description === 'string'
+    ? listedTypes(agent.description)
+    : [];
 }
 
 const callId = /^toolu_multi_call_[a-f0-9]{32}$/;
