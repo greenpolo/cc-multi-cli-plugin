@@ -4,7 +4,7 @@
 // `/multi-core:uninstall` takes them back. Releases before 0.5 also installed a launch
 // command and a PATH block in a shell profile; the first session of this release removes them.
 
-import { mkdir, readFile, rm, rmdir } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, rmdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { atomicWriteFile } from '../gateway/util/atomic-write.ts';
@@ -441,8 +441,25 @@ async function removeAntigravityToolRelay(home = os.homedir()): Promise<boolean>
 }
 
 /**
+ * Remove the agy agents Multi wrote to `~/.gemini/config/agents/`: Claude agent bodies
+ * (`multi-<hash>`) and Claude Code's stand-in subagents (`claude-<type>`). Each says it is
+ * managed by Multi; an agent of the same name that does not stays.
+ */
+async function removeAntigravityAgents(home = os.homedir()): Promise<void> {
+  const directory = path.join(home, '.gemini', 'config', 'agents');
+  const names = await readdir(directory).catch(() => [] as string[]);
+  for (const name of names.filter((entry) => /^(?:multi|claude)-/.test(entry))) {
+    const file = path.join(directory, name, 'agent.md');
+    const content = await readFile(file, 'utf8').catch(() => '');
+    if (content.includes('Managed by Multi; do not edit.')) {
+      await rm(path.join(directory, name), { recursive: true, force: true });
+    }
+  }
+}
+
+/**
  * Take back everything Multi wrote outside the plugin: Claude's settings entries, the
- * certificate, Antigravity's hook and tool relay, an earlier release's launch command, and the state.
+ * certificate, Antigravity's hook, tool relay and agents, an earlier release's launch command, and the state.
  * Provider logins stay with their providers. Returns what could not be undone, one line each.
  */
 export async function uninstall(directory = installationDirectory()): Promise<string[]> {
@@ -460,6 +477,7 @@ export async function uninstall(directory = installationDirectory()): Promise<st
   await attempt(`Claude settings (${changes.settingsFile})`, () => restoreClaudeSettings(changes));
   await attempt('Antigravity hook', () => removeAntigravityHook());
   await attempt('Antigravity tool relay', () => removeAntigravityToolRelay());
+  await attempt('Antigravity agents', () => removeAntigravityAgents());
   await rm(path.join(directory, 'front-door'), { recursive: true, force: true });
   await rm(path.join(directory, 'state.json'), { force: true });
   await rmdir(directory).catch(() => undefined);

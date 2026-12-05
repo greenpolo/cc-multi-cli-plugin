@@ -1,9 +1,9 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
-import { TOOLS_RUN, TOOLS_RUN_FILE, TOOLS_URL } from '../../multi-core/src/kit/harness.ts';
+import type { DoorAccess, DoorKey } from '../../multi-core/src/kit/harness.ts';
 import {
   atomicWriteFile,
   executableInvocation,
@@ -39,10 +39,10 @@ export interface AntigravityProcessSpec {
   /** Resume this conversation; without it agy starts a new one in a new project. */
   conversation?: string;
   /**
-   * The gateway's tool bridge, when Claude Code offers this conversation its tools: the
-   * relay agy starts once reaches it, for whichever run `runFile` names at the time.
+   * The digest of the Claude Code agent types agy has as stand-ins (`stand-ins.ts`). agy
+   * then runs behind the provider door, and reads the set as it starts.
    */
-  toolsUrl?: string;
+  standIns?: string;
 }
 
 /** The rules Multi's hook enforces for the turn agy is running now. */
@@ -80,11 +80,13 @@ export class AntigravityProcess {
   conversationId: string | undefined;
   private readonly platform: NodeJS.Platform;
   private readonly policyFile: string;
-  private readonly runFile: string;
   /** Messages for the running turn (`inbox.ts`), which Multi's PreInvocation hook hands to agy's model. */
   private readonly inbox: string;
   private inboxWrites: Promise<void> = Promise.resolve();
   private readonly child: ChildProcess;
+  /** Its way through the provider door, when it has stand-ins. */
+  readonly door: DoorKey | undefined;
+  private readonly caFile: string | undefined;
   private readonly decoder = new StringDecoder('utf8');
   private buffer = '';
   private stderr = '';
@@ -105,6 +107,8 @@ export class AntigravityProcess {
       platform?: NodeJS.Platform;
       executable?: string;
       env?: NodeJS.ProcessEnv;
+      /** The door's key, and the certificate file agy trusts for its decrypted hosts. */
+      door?: { key: DoorKey; caFile: string };
     },
   ) {
     this.spec = spec;
@@ -112,15 +116,25 @@ export class AntigravityProcess {
     this.conversationId = spec.conversation;
     this.platform = options.platform ?? process.platform;
     this.policyFile = options.policyFile;
-    this.runFile = runFileOf(options.policyFile);
     this.inbox = inboxOf(options.policyFile);
+    this.door = options.door?.key;
+    this.caFile = options.door?.caFile;
     const env = antigravityEnvironment({
       ...options.env,
       MULTI_ANTIGRAVITY_POLICY: options.policyFile,
       MULTI_ANTIGRAVITY_INBOX: this.inbox,
-      ...(spec.toolsUrl ? { [TOOLS_URL]: spec.toolsUrl, [TOOLS_RUN_FILE]: this.runFile } : {}),
+      // agy's own calls go through the gateway, which passes Gemini's on untouched.
+      ...(options.door
+        ? {
+            HTTPS_PROXY: options.door.key.proxyUrl,
+            https_proxy: options.door.key.proxyUrl,
+            AGY_CA_CERT: options.door.caFile,
+            // agy's commands inherit the proxy; what they run on this machine goes direct.
+            NO_PROXY: noProxy(options.env ?? process.env),
+            no_proxy: noProxy(options.env ?? process.env),
+          }
+        : {}),
     });
-    delete env[TOOLS_RUN];
     const invocation = executableInvocation(
       resolveExecutable('agy', {
         platform: this.platform,
@@ -195,6 +209,8 @@ export class AntigravityProcess {
         }
       });
     }
+    // An agy that is gone has no use for its door: its key opens nothing more.
+    void this.exited.then(() => this.door?.release());
     this.child.stdout?.on('data', (chunk: Buffer) => this.consume(chunk));
     this.child.stderr?.on('data', (chunk: Buffer) => {
       this.stderr = `${this.stderr}${chunk.toString('utf8')}`.slice(-maxLineBytes);
@@ -219,8 +235,6 @@ export class AntigravityProcess {
     policy: AntigravityTurnPolicy;
     signal: AbortSignal;
     onEvent?: (event: AntigravityStreamEvent) => void;
-    /** The tool bridge's token for this run; without one the relay offers nothing. */
-    toolRun?: string;
   }): Promise<AntigravityRunResult> {
     if (this.busy) {
       throw new AntigravityCliError('Antigravity is already running a turn', 'parse');
@@ -229,9 +243,6 @@ export class AntigravityProcess {
     this.starting = true;
     try {
       await writePolicy(this.policyFile, options.policy, this.platform);
-      if (this.spec.toolsUrl) {
-        await writeRun(this.runFile, options.toolRun, this.platform);
-      }
     } finally {
       this.starting = false;
     }
@@ -296,12 +307,15 @@ export class AntigravityProcess {
       await this.settled();
       clearTimeout(timer);
     }
+    this.door?.release();
     await Promise.all(
-      [this.policyFile, this.runFile, this.inbox].map((file) =>
-        rm(file, { force: true, recursive: true }).catch(() => {
-          // A leftover file is inert: no agy reads it once its process is gone.
-        }),
-      ),
+      [this.policyFile, this.inbox, this.caFile]
+        .flatMap((file) => (file ? [file] : []))
+        .map((file) =>
+          rm(file, { force: true, recursive: true }).catch(() => {
+            // A leftover file is inert: no agy reads it once its process is gone.
+          }),
+        ),
     );
   }
 
@@ -485,17 +499,8 @@ export class AntigravityProcess {
   }
 }
 
-function runFileOf(policyFile: string): string {
-  return policyFile.replace(/\.json$/, '.run');
-}
-
 function inboxOf(policyFile: string): string {
   return policyFile.replace(/\.json$/, '.inbox');
-}
-
-async function writeRun(file: string, run: string | undefined, platform: NodeJS.Platform) {
-  await mkdir(path.dirname(file), { recursive: true });
-  await atomicWriteFile(file, run ?? '', { mode: 0o600, platform });
 }
 
 function systemCode(error: unknown): string | undefined {
@@ -566,7 +571,7 @@ export class AntigravityProcesses {
     identity: string,
     spec: AntigravityProcessSpec,
     signal: AbortSignal,
-    toolRun?: string,
+    door?: DoorAccess,
   ): Promise<AntigravityProcess> {
     if (this.closed) {
       throw new AntigravityCliError('Antigravity processes are closed', 'spawn');
@@ -588,15 +593,25 @@ export class AntigravityProcesses {
       throw new AntigravityCliError('Antigravity processes are closed', 'spawn');
     }
     const policyFile = path.join(this.policyDirectory, `${randomUUID()}.json`);
-    // agy may list its MCP tools as it starts, before the first turn is sent.
-    if (spec.toolsUrl) {
-      await writeRun(runFileOf(policyFile), toolRun, this.platform);
+    const opened =
+      spec.standIns && door ? await openDoor(door, policyFile, this.platform) : undefined;
+    let started: AntigravityProcess;
+    try {
+      // Closed while the door opened: nothing new is started.
+      if (this.closed) {
+        throw new AntigravityCliError('Antigravity processes are closed', 'spawn');
+      }
+      started = new AntigravityProcess(spec, {
+        identity,
+        policyFile,
+        platform: this.platform,
+        ...(opened ? { door: opened } : {}),
+      });
+    } catch (error) {
+      opened?.key.release();
+      await rm(opened?.caFile ?? '', { force: true }).catch(() => undefined);
+      throw error;
     }
-    const started = new AntigravityProcess(spec, {
-      identity,
-      policyFile,
-      platform: this.platform,
-    });
     this.processes.set(identity, started);
     return started;
   }
@@ -662,7 +677,37 @@ function fits(agy: AntigravityProcess, spec: AntigravityProcessSpec) {
     started.effort === spec.effort &&
     started.agent === spec.agent &&
     agy.conversationId === spec.conversation &&
-    // A turn offered no tools (a compaction summary) runs in an agy that has the relay.
-    (spec.toolsUrl === undefined || started.toolsUrl === spec.toolsUrl)
+    // A turn with no stand-ins (a compaction summary, Plan) runs in an agy that has them.
+    (spec.standIns === undefined || started.standIns === spec.standIns)
   );
+}
+
+/** The person's own proxy exceptions, with this machine added. */
+function noProxy(env: NodeJS.ProcessEnv): string {
+  const given = (env.NO_PROXY ?? env.no_proxy ?? '').split(',').map((host) => host.trim());
+  return [...new Set([...given.filter(Boolean), 'localhost', '127.0.0.1', '::1'])].join(',');
+}
+
+/**
+ * A key through the provider door for one agy, and the certificates it trusts: the door's
+ * own for the hosts it decrypts, after any the person already gave agy in `AGY_CA_CERT`.
+ */
+async function openDoor(door: DoorAccess, policyFile: string, platform: NodeJS.Platform) {
+  const caFile = policyFile.replace(/\.json$/, '.ca.pem');
+  // A certificate file of Multi's own (an outer session's agy) is not the person's.
+  const given = process.env.AGY_CA_CERT;
+  const own =
+    given && !given.endsWith('.ca.pem') ? await readFile(given, 'utf8').catch(() => '') : '';
+  const key = door.open();
+  try {
+    await mkdir(path.dirname(caFile), { recursive: true });
+    await atomicWriteFile(caFile, `${own.trim() ? `${own.trim()}\n` : ''}${key.certificates}`, {
+      mode: 0o600,
+      platform,
+    });
+  } catch (error) {
+    key.release();
+    throw error;
+  }
+  return { key, caFile };
 }

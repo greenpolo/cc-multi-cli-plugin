@@ -31,6 +31,9 @@ export const FRONT_DOOR_HOST = 'api.anthropic.com';
 
 const frontDoorSockets = new WeakSet<object>();
 
+/** CONNECTs another door of the gateway took (provider-door.ts); the front door leaves them. */
+export const claimedConnects = new WeakSet<object>();
+
 /** A request that arrived through the front door's TLS, not on the gateway's loopback port. */
 export function viaFrontDoor(req: http.IncomingMessage): boolean {
   return frontDoorSockets.has(req.socket);
@@ -124,7 +127,7 @@ function awaitConnectReply(socket: Duplex): Promise<Buffer> {
 }
 
 /** A socket to `target`, directly or through the user's proxy, ready for bytes. */
-async function openTunnel(target: ProxyTarget, env: NodeJS.ProcessEnv): Promise<Duplex> {
+export async function openTunnel(target: ProxyTarget, env: NodeJS.ProcessEnv): Promise<Duplex> {
   const proxy = upstreamProxy(target.host, env);
   if (!proxy) {
     const socket = net.connect(target.port, target.host);
@@ -229,6 +232,9 @@ export function openFrontDoor(
     relayUpgrade(req, socket, head, env),
   );
   server.on('connect', (req: http.IncomingMessage, socket: Duplex, head: Buffer) => {
+    if (claimedConnects.has(socket)) {
+      return;
+    }
     socket.on('error', () => socket.destroy());
     const target = connectTarget(req.url);
     if (!target) {

@@ -11,7 +11,7 @@ import {
 } from './models.ts';
 import { antigravityPermissionPolicy } from './permissions.ts';
 import { ANTIGRAVITY_TOOLS } from './progress.ts';
-import { ensureAntigravityToolRelay } from './tool-relay.ts';
+import { removeAntigravityToolRelay } from './tool-relay.ts';
 import { antigravityUsageReader } from './usage-adapter.ts';
 
 const adapter: ProviderAdapter = {
@@ -35,11 +35,11 @@ const adapter: ProviderAdapter = {
     }
     // The hook points at this copy of the plugin; every launch makes it so.
     await installAntigravityHook();
-    await ensureAntigravityToolRelay();
+    // Claude Code's subagents reach agy as its own subagents now, not as MCP tools.
+    await removeAntigravityToolRelay();
     const harness = new AntigravityHarness(models, {
       checkPermissions: async (cwd, context) => {
         await ensureAntigravityHooks();
-        await ensureAntigravityToolRelay();
         return antigravityPermissionPolicy(mergePermissions(context, await harnessSettings(cwd)));
       },
     });
@@ -56,7 +56,9 @@ const adapter: ProviderAdapter = {
       worker: { defaultId: antigravityDefaultWorkerModel },
       harness,
       displayTools: ANTIGRAVITY_TOOLS,
+      // Offered Claude Code's Agent, the harness starts Claude subagents for agy's stand-ins.
       claudeTools: true,
+      door: harness.door,
       usage: antigravityUsageReader(),
     };
   },

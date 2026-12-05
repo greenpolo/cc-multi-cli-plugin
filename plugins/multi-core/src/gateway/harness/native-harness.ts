@@ -1,6 +1,7 @@
 import type { OfferedTools } from '../claude-tools/offer.ts';
 import type { PermissionContext } from '../providers/mode-hook.ts';
 import type { Emit, MessagesRequest, MessagesResponse } from '../server/messages.ts';
+import type { DoorAccess } from '../server/provider-door.ts';
 import type { RunMailbox } from './mailbox.ts';
 import type { NativeProgressObserver } from './progress.ts';
 
@@ -21,6 +22,8 @@ export interface NativeHarness {
      * can hand them to its CLI mid-run opens it; one that cannot leaves it closed.
      */
     mailbox?: RunMailbox,
+    /** The provider door, when the provider declares one (`provider-door.ts`). */
+    door?: DoorAccess,
   ): Promise<MessagesResponse>;
   /**
    * The scope's last reply as its durable native session record holds it, read

@@ -1,10 +1,5 @@
 import type { MessagesRequest } from '../../multi-core/src/kit/adapter.ts';
-import {
-  harnessHistoryHash,
-  type OfferedTools,
-  prepareNativePrompt,
-} from '../../multi-core/src/kit/harness.ts';
-import { relayNote } from './tool-relay.ts';
+import { harnessHistoryHash, prepareNativePrompt } from '../../multi-core/src/kit/harness.ts';
 
 const PREAMBLE =
   'You are the Antigravity coding agent displayed inside Claude Code. Complete the task ' +
@@ -54,19 +49,14 @@ export function antigravityHistoryHash(messages: MessagesRequest['messages']): s
 export function prepareAntigravityRequest(
   body: MessagesRequest,
   model = body.model ?? '',
-  {
-    customAgent = false,
-    plan = false,
-    tools,
-  }: { customAgent?: boolean; plan?: boolean; tools?: OfferedTools } = {},
+  { customAgent = false, plan = false }: { customAgent?: boolean; plan?: boolean } = {},
 ) {
-  // Claude's tool, skill, MCP and agent catalogues name capabilities agy cannot call. The
-  // agent types stay when agy is offered Claude Code's Agent tool, which chooses among them.
+  // Claude's tool, skill, MCP and agent catalogues name capabilities agy cannot call. Claude
+  // Code's agent types reach agy as its own subagents instead (`stand-ins.ts`).
   const prepared = prepareNativePrompt(body, {
     provider: 'Antigravity',
-    preamble: [preamble(customAgent, plan), relayNote(tools)].filter(Boolean).join(' '),
+    preamble: preamble(customAgent, plan),
     stripCatalogues: true,
-    keepAgentTypes: tools?.names.includes('Agent') ?? false,
     dropEmptyTurns: true,
   });
   if (plan) {

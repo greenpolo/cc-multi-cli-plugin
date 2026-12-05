@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import type { PreparedRequest, ProviderRequestInput } from '../direct/request.ts';
 import type { NativeHarness } from '../harness/native-harness.ts';
 import type { ProviderUsageReader } from '../mod/provider-usage.ts';
+import type { ProviderDoorHandler } from '../server/provider-door.ts';
 import type { WorkerPermissions } from './agent-definitions.ts';
 import { type ProviderManifest, providerDirectory, providerManifests } from './provider.ts';
 
@@ -46,6 +47,11 @@ export interface ConnectedProvider {
    * its runs are offered Claude Code's own tools (`claude-tools/offer.ts`).
    */
   claudeTools?: boolean;
+  /**
+   * `harness` providers: the hosts whose requests Multi reads when it proxies the CLI,
+   * and what it does with them (`server/provider-door.ts`).
+   */
+  door?: ProviderDoorHandler;
   /** `direct` providers: turn one Claude request into the provider's own. */
   prepare?(input: ProviderRequestInput, model: string): PreparedRequest;
   /** `harness` providers: extra judgement of Claude's tool rules; throws to refuse. */

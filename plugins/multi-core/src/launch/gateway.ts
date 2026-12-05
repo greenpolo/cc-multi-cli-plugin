@@ -108,6 +108,7 @@ export async function openGateway(options: GatewayOptions): Promise<OpenGateway>
     permissionModes,
     // A launch inside another Multi session forwards to the user's own upstream, not the outer gateway.
     anthropicBaseUrl: withoutGateway(process.env).ANTHROPIC_BASE_URL || undefined,
+    doorEnv: withoutGateway(process.env),
     onEvent: traceEvent,
     onStop: options.onStop,
   });

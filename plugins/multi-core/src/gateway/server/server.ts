@@ -3,15 +3,8 @@ import type { Server } from 'node:http';
 import http from 'node:http';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import {
-  newToolCallId,
-  offeredTools,
-  TOOLS_PATH,
-  TOOLS_RUN,
-  TOOLS_URL,
-  ToolSessions,
-} from '../claude-tools/offer.ts';
-import { serveToolRelay } from '../claude-tools/route.ts';
+import { promptBesideNotices, requestNotices, type TaskNotice } from '../claude-tools/notices.ts';
+import { agentTypes, HARNESS_TOOLS, newToolCallId } from '../claude-tools/offer.ts';
 import type { PreparedRequest } from '../direct/request.ts';
 import { UpstreamFailure } from '../direct/request.ts';
 import { forAnthropic } from '../direct/responses.ts';
@@ -75,6 +68,7 @@ import type {
   StopReason,
   TerminalEmit,
 } from './messages.ts';
+import { ProviderDoors } from './provider-door.ts';
 import {
   displayRowsRemoved,
   emitTerminal,
@@ -140,6 +134,8 @@ export interface GatewayOptions {
   jsonKeepAliveMs?: number;
   /** Where Claude's own traffic goes: Anthropic by default, or the caller's own base URL. */
   anthropicBaseUrl?: string;
+  /** The environment whose proxy settings the provider door's tunnels honor. */
+  doorEnv?: NodeJS.ProcessEnv;
   enabledProviders?: readonly string[];
   fetchImpl?: GatewayFetch;
   onEvent?: (event: GatewayEvent) => void;
@@ -161,7 +157,7 @@ export interface GatewayOptions {
 /** What the gateway uses of a connected provider. */
 type GatewayProvider = Pick<
   ConnectedProvider,
-  'harness' | 'displayTools' | 'claudeTools' | 'prepare' | 'usage' | 'billed'
+  'harness' | 'displayTools' | 'claudeTools' | 'prepare' | 'usage' | 'billed' | 'door'
 > & { harness?: NativeHarness };
 
 export function createNativeGateway({
@@ -181,6 +177,7 @@ export function createNativeGateway({
   receipts = new ReceiptLedger(),
   usageDashboard,
   onStop,
+  doorEnv,
 }: GatewayOptions): Server {
   const dashboard =
     usageDashboard ??
@@ -205,11 +202,13 @@ export function createNativeGateway({
   const modKeys = new ModSessionKeys();
   const workerModels = new WorkerModels();
   const steps = new StepRuns();
-  const toolSessions = new ToolSessions();
-  // A gateway started inside a native run (a session a CLI's own command opened) must
-  // not hand its CLIs the outer run's offer.
-  delete process.env[TOOLS_URL];
-  delete process.env[TOOLS_RUN];
+  // The provider door: Multi as the HTTPS proxy of a CLI it starts (provider-door.ts).
+  const doors = new ProviderDoors(doorEnv ?? process.env);
+  for (const [name, provider] of Object.entries(providers)) {
+    if (provider.door) {
+      doors.register(name, provider.door);
+    }
+  }
   const fallbackSession = randomUUID();
   const harnessFor = (provider: string | undefined) =>
     provider !== undefined && isHarnessProvider(provider)
@@ -277,9 +276,9 @@ export function createNativeGateway({
     // A retry that differs only by a fresh system reminder is the same request.
     const request = `${nativeSpelling(body.model)}\0${harnessHistoryHash(body.messages, { stripReminders: true })}`;
     const held = steps.current(scope);
-    if (held?.request === request && held.provider === provider) {
-      // Claude Code retried the request that started the run: its first step again.
-      return serveStep(exchange, held, 0, deliverHandback);
+    const step = held?.provider === provider ? heldStep(exchange, held, request) : undefined;
+    if (held && step !== undefined) {
+      return serveStep(exchange, held, step, deliverHandback);
     }
     const run = steps.start(scope, provider, request);
     const offer = offerTools(exchange, provider, run);
@@ -312,10 +311,10 @@ export function createNativeGateway({
           run.emit,
           exchange.permissionContext,
           observe,
-          offer?.tools,
+          offer,
           run.mailbox,
+          doors.access(provider),
         )
-        .finally(() => offer?.close())
         .then(
           (result) => {
             finishCompaction();
@@ -345,45 +344,33 @@ export function createNativeGateway({
     await serveStep(exchange, run, 0, deliverHandback);
   }
   /**
-   * Opens the tool bridge for one native run: the Claude Code tools its CLI may call,
-   * among those Claude Code sent with the request. A call becomes a real tool use in
-   * the run's reply, which Claude Code runs; the gateway runs nothing itself. A worker
-   * or a compaction turn is sent none of those tools, so it is offered none.
+   * The Claude Code tools a native run's harness may call (`HARNESS_TOOLS`), when Claude
+   * Code sent its Agent tool with the request. A call becomes a real tool use in the run's
+   * reply, which Claude Code runs; the gateway runs nothing itself. A worker or a
+   * compaction turn is sent no Agent tool, so it is offered none.
    */
   function offerTools(exchange: ProviderRequest, provider: string, run: StepRun) {
-    const address = server.address();
-    const reachable = providers[provider]?.claudeTools && address && typeof address === 'object';
-    const tools =
-      reachable && !exchange.permissionContext?.compaction ? offeredTools(exchange.body.tools) : [];
-    if (!reachable || !tools.length) {
+    const { tools } = exchange.body;
+    const agent =
+      Array.isArray(tools) && tools.some((tool) => isRecord(tool) && tool.name === 'Agent');
+    if (!(providers[provider]?.claudeTools && agent) || exchange.permissionContext?.compaction) {
       return undefined;
     }
     const remember = workerModels.remember(exchange.identity.session);
-    const { token, close } = toolSessions.open({
-      tools,
-      call: (name, input) => {
-        const block = {
-          type: 'tool_use' as const,
-          id: newToolCallId(),
-          name,
-          input: isRecord(input) ? { ...input } : {},
-        };
+    return {
+      call: (name: string, input: Record<string, unknown>) => {
+        if (!HARNESS_TOOLS.includes(name)) {
+          return Promise.reject(new Error(`Claude Code offers no tool named ${name} here.`));
+        }
+        const block = { type: 'tool_use' as const, id: newToolCallId(), name, input: { ...input } };
         // An Agent call naming a provider's model routes as one from any other model does.
         stripWorkerModel(block, remember);
         return run.call(block);
       },
-    });
-    return {
-      close,
-      tools: {
-        names: tools.map((tool) => tool.name),
-        environment: {
-          [TOOLS_URL]: `http://127.0.0.1:${address.port}${TOOLS_PATH}`,
-          [TOOLS_RUN]: token,
-        },
-      },
+      agentTypes: agentTypes(exchange.body),
     };
   }
+
   /**
    * One step of a native run on one request: streamed as the run writes it, and
    * finished with the step's reply. A worker's last step hands its text back.
@@ -419,6 +406,12 @@ export function createNativeGateway({
   ) {
     // What Claude Code answered the tools the run called goes back to the waiting run.
     live.run.answer(exchange.toolAnswers);
+    // Notices of background agents the run started, delivered at this tool round.
+    for (const notice of requestNotices(exchange.body)) {
+      if (!live.run.mailbox.notify(notice)) {
+        live.run.post(otherNotice(notice));
+      }
+    }
     // What the main agent sent the run while it worked goes to the running CLI.
     const late = (exchange.runMessages ?? []).filter((text) => !live.run.post(text));
     if (late.length && live.run.mailbox.supported) {
@@ -784,6 +777,7 @@ export function createNativeGateway({
       path: url.pathname,
       permissionContext,
     });
+    leaveParkedRun(exchange, route);
     if (!external) {
       return handleAnthropic(exchange);
     }
@@ -791,6 +785,20 @@ export function createNativeGateway({
       return handleHarness(exchange, route);
     }
     return handleHosted(exchange, route);
+  }
+  /**
+   * A main-loop request of the scope on another model (`/model` switched away) replaces a
+   * run parked there, which would otherwise wait for the whole session. Claude Code's
+   * side requests send no Agent tool and leave it alone.
+   */
+  function leaveParkedRun(exchange: ProviderRequest, route: string) {
+    const held = steps.current(harnessScope(exchange));
+    const tools = exchange.body.tools;
+    const main =
+      Array.isArray(tools) && tools.some((tool) => isRecord(tool) && tool.name === 'Agent');
+    if (held?.parked && held.provider !== route && main) {
+      held.abort('Another model replaced the waiting native run');
+    }
   }
   function handleMod(
     req: http.IncomingMessage,
@@ -865,9 +873,6 @@ export function createNativeGateway({
       ) {
         return await handleRawAnthropic(req, res, url, abort);
       }
-      if (url.pathname === TOOLS_PATH) {
-        return await serveToolRelay(req, res, toolSessions);
-      }
       if (!authorizeRequest(req, res, token)) {
         return;
       }
@@ -915,7 +920,64 @@ export function createNativeGateway({
       replies.stop();
     }
   });
+  doors.listen(server);
+  server.on('close', () => doors.close());
+  server.on('listening', () => {
+    const address = server.address();
+    if (address && typeof address === 'object') {
+      doors.bind(address.port);
+    }
+  });
   return server;
+}
+
+/** The step of the scope's run that `request` takes up, when it takes one up. */
+function heldStep(exchange: ProviderRequest, held: StepRun, request: string): number | undefined {
+  const resumed = held.resumedAt(request);
+  if (resumed !== undefined) {
+    // Claude Code retried a request that resumed the run: the same step again.
+    return resumed;
+  }
+  if (held.parked && resumable(exchange, held)) {
+    // Claude Code woke the main agent with its background agents' notices.
+    return held.resume(request);
+  }
+  // Claude Code retried the request that started the run: its first step again.
+  return held.request === request ? 0 : undefined;
+}
+
+/**
+ * Whether a request resumes a parked run: Claude Code's wake with its background agents'
+ * notices, which go to the run. A person's prompt, or a wake none of whose notices the
+ * run waits on, replaces the run instead, as any new turn does.
+ */
+function resumable(exchange: ProviderRequest, run: StepRun): boolean {
+  if (promptBesideNotices(exchange.body)) {
+    run.abort('A new prompt replaced the waiting native run');
+    return false;
+  }
+  if (run.settled) {
+    // A run that ended while it waited: a failure is its reply; a finished run's notices
+    // start the next turn, as they would for a Claude main agent.
+    return !run.succeeded;
+  }
+  // Another background task's notice goes to the CLI as a message; the run waits on.
+  for (const notice of requestNotices(exchange.body)) {
+    if (!run.mailbox.notify(notice)) {
+      run.post(otherNotice(notice));
+    }
+  }
+  return true;
+}
+
+/** A notice for a background task the run did not start, as its CLI reads it. */
+function otherNotice(notice: TaskNotice): string {
+  return [
+    `Claude Code reports that its background task ${notice.taskId} ${notice.status}: ${notice.summary}`,
+    notice.result,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 }
 
 /**

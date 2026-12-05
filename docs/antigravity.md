@@ -141,23 +141,30 @@ side, so a replacement keeps it.
 
 ## Claude subagents from a Gemini session
 
-With Gemini selected in `/model`, the model can call Claude Code's own Agent tool, so a
-Gemini main agent can hand work to a Claude subagent (`model: sonnet`), or to any other
-model the Agent tool lists. `agy` sees the tool as `mcp_claude_code_Agent`, with Claude
-Code's own description and agent types. When Gemini calls it, Claude Code runs the
-subagent as it would for Claude: the Agent row, the subagent's transcript, background
-runs, your permission mode and Esc all work the same, and the subagent's report returns
-to Gemini, which carries on. A call without `model` runs on the session's model, as in
-Claude.
+With Gemini selected in `/model`, each Claude Code agent type is also one of agy's own
+subagent types, named `claude-<type>` (for example `claude-general-purpose`). Gemini works
+with them through agy's own tools, the ones it was trained on:
 
-Nothing is installed in `agy` beyond one entry: every session adds an MCP server named
-`claude_code` to `~/.gemini/config/mcp_config.json`, next to your own servers, which
-starts a small relay from this plugin. The relay offers the tool only inside a run Multi
-started; in `agy` used on its own it offers nothing. agy starts the relay once and keeps it while it
-stays open; before each turn the gateway names that turn's run in a file the relay reads
-(`MULTI_TOOLS_RUN_FILE`). `/multi-core:uninstall` removes the
-entry. Only `Agent` is offered. Antigravity workers get no Agent tool, as Claude's own
-subagents get none.
+- `invoke_subagent` starts one. Claude Code runs a real Claude subagent in the background
+  for it (the Agent row, the subagent's transcript, your permission mode), on the Claude
+  model that stands for the tier Gemini picks: `pro` is Opus, `flash` Sonnet, `flash_lite`
+  Haiku, and no tier Sonnet. A `branch` workspace runs it in a worktree.
+- When the Claude subagent finishes, agy's own "has gone idle" notice brings its answer to
+  Gemini, with the path of Claude Code's transcript of it for the full detail.
+- `send_message` reaches it mid-run as Claude Code's SendMessage, and `manage_subagents`
+  lists it and kills it (Claude Code's TaskStop).
+
+While Gemini waits only on Claude subagents, the turn ends in Claude Code as a Claude main
+agent's does while its background agents work, and the next notification wakes it.
+
+agy stays signed in to Google as usual. For these runs Multi is agy's HTTPS proxy, as it is
+Claude Code's (the provider door): Gemini's requests pass through to Google untouched, and
+Multi never reads agy's token. Only the stand-in subagents' model calls are answered by
+Multi, with the Claude subagent's output, and never leave the machine. agy still records
+the stand-ins in its own conversation, which it uploads with its telemetry as it does any
+conversation. Each session writes the stand-in agents to `~/.gemini/config/agents/claude-*`;
+in `agy` used on its own they do nothing but say so. Antigravity workers get no Agent tool,
+as Claude's own subagents get none. Plan turns start no Claude subagents.
 
 ## Continuation, caching and failures
 
@@ -214,7 +221,9 @@ root on every run, custom agent or not; agy has no switch to stop it.
 | Linux, macOS and Windows | `~/.gemini/config/hooks.json` | `~/.gemini/antigravity-cli/settings.json` |
 
 Custom agent bodies go in `~/.gemini/config/agents/multi-<hash>/` on every OS, and the
-tool relay's entry in `~/.gemini/config/mcp_config.json`.
+Claude stand-in agents in `~/.gemini/config/agents/claude-<type>/`. Earlier releases added
+a tool relay entry (`claude_code`) to `~/.gemini/config/mcp_config.json`; a session now
+removes it.
 
 On Windows `~` is `%USERPROFILE%`. Earlier releases wrote the hook under
 `%LOCALAPPDATA%\gemini`, which `agy` does not read, so on Windows no Claude rule

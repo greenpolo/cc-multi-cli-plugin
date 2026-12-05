@@ -3,8 +3,9 @@
 // which starts the gateway in the session). Connecting Antigravity points agy's global
 // permission hook at this checkout, as any run of it does. One small Antigravity turn; `--worker` adds a
 // Claude turn that hands one small task to an Antigravity worker; `--subagent` adds an
-// Antigravity turn that spawns a Claude subagent with Claude Code's own Agent tool, which
-// points agy's global MCP config at this checkout's tool relay.
+// Antigravity turn whose Gemini starts a Claude subagent through agy's own invoke_subagent
+// (writing Multi's stand-in agents into agy's global agents folder), and
+// `--subagent-steer` and `--subagent-kill` message or kill one with agy's own tools.
 //
 // Checks, from Claude Code's own stream as it arrives: every reply but the last ends with
 // `tool_use` after its display rows, the last ends with `end_turn`, the text agy writes
@@ -34,7 +35,7 @@ import { isolatedEnvironment } from './environment.ts';
 const args = process.argv.slice(2);
 if (args.includes('--help')) {
   console.log(
-    'Usage: node test/live/native-streaming.ts [--model MODEL] [--worker] [--steer] [--subagent [--long]]\nOne bounded Antigravity turn on the worker default model (its low variant when agy advertises one); --worker adds one Claude turn with an Antigravity worker; --steer adds one Claude turn that starts a slow Antigravity worker in the background and redirects it mid-run with SendMessage; --subagent adds one Antigravity turn that spawns a Claude (haiku) subagent, which with --long first waits 200 seconds (past the default tool timeout of agy). Keeps temporary evidence; no global settings changes.',
+    "Usage: node test/live/native-streaming.ts [--model MODEL] [--worker] [--steer] [--subagent [--long]] [--subagent-steer] [--subagent-kill]\nOne bounded Antigravity turn on the worker default model (its low variant when agy advertises one); --worker adds one Claude turn with an Antigravity worker; --steer adds one Claude turn that starts a slow Antigravity worker in the background and redirects it mid-run with SendMessage; --subagent adds one Antigravity turn whose Gemini starts a Claude subagent through agy's own invoke_subagent (a stand-in), which with --long first waits 11 minutes (past agy's 10-minute limit on a silent model call); --subagent-steer has Gemini redirect a running Claude subagent with send_message; --subagent-kill has Gemini kill one with manage_subagents. Keeps temporary evidence; no global settings changes.",
   );
   process.exit(0);
 }
@@ -43,6 +44,8 @@ const withWorker = args.includes('--worker');
 const withSteer = args.includes('--steer');
 const withSubagent = args.includes('--subagent');
 const longSubagent = args.includes('--long');
+const withSubagentSteer = args.includes('--subagent-steer');
+const withSubagentKill = args.includes('--subagent-kill');
 
 const models = await discoverAntigravityModels();
 const defaultId = antigravityDefaultWorkerModel(models.map(({ id }) => id));
@@ -127,6 +130,8 @@ async function claude(
       // The Antigravity adapter connects only where this is set.
       MULTI_ANTIGRAVITY: '1',
       CLAUDE_CODE_MAX_TURNS: '12',
+      // A print run otherwise stops background agents 10 minutes after its last turn.
+      CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: '0',
     }),
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -302,55 +307,127 @@ if (withSteer) {
   console.log(`PASS: the main agent's message reached the running worker after ${ran} command(s).`);
 }
 
+/** The Claude Code tool uses in the main loop's replies, by name. */
+function toolUses(lines: Line[], name: string): Record<string, unknown>[] {
+  return lines.flatMap(({ value }) => {
+    if (value.type !== 'assistant' || value.parent_tool_use_id) {
+      return [];
+    }
+    const content = record(value.message).content;
+    return (Array.isArray(content) ? content : [])
+      .map(record)
+      .filter((block) => block.type === 'tool_use' && block.name === name)
+      .map((block) => record(block.input));
+  });
+}
+
+/** The models that wrote a subagent's replies. */
+function subagentModels(lines: Line[]): string[] {
+  return [
+    ...new Set(
+      lines.flatMap(({ value }) =>
+        value.type === 'assistant' && typeof value.parent_tool_use_id === 'string'
+          ? [String(record(value.message).model)]
+          : [],
+      ),
+    ),
+  ];
+}
+
+const subagentTools = 'Agent,SendMessage,TaskStop,Read,Glob,Grep,Bash';
+
 if (withSubagent) {
   const marker = `CLAUDE_SUBAGENT_${Date.now()}`;
-  // A wait past agy's default 180 s tool timeout: the call must stay open as long as the subagent runs.
+  // Past agy's 10-minute limit on a silent model call: the held call must stay open.
   const wait = longSubagent
-    ? 'first run this exact Bash command in the foreground with a timeout of 300000 ms: `node -e "setTimeout(() => {}, 200000)"` (it prints nothing and takes 200 seconds; wait for it), then '
+    ? 'first run this exact Bash command twice, one after the other, each in the foreground with a timeout of 400000 ms: `node -e "setTimeout(() => {}, 330000)"` (each prints nothing and takes 5.5 minutes; wait for each, 11 minutes in all), then '
     : '';
   const subagentLines = await claude(
     'subagent',
-    `First write one short sentence saying what you are about to do. Then use the Agent tool once, in the foreground (not in the background), with the general-purpose agent type and model haiku, to ${wait}read notes.txt and answer with exactly "${marker} <its first line>". Do not read the file yourself. Then reply with the agent's answer and nothing else.`,
+    `First write one short sentence saying what you are about to do. Then use your invoke_subagent tool once, with the subagent type claude-general-purpose and Model flash_lite, to ${wait}read notes.txt and answer with exactly "${marker} <its first line>". Do not read the file yourself. Wait for the subagent to report back, then reply with its answer and nothing else.`,
     model,
-    'Agent,Read,Glob,Grep,Bash',
-    longSubagent ? 600000 : undefined,
+    subagentTools,
+    longSubagent ? 1200000 : undefined,
   );
   const mainReplies = replies(subagentLines);
-  const calling = mainReplies.find((reply) => reply.rows.includes('Agent'));
-  assert(calling, `agy did not call Claude Code's Agent tool; see ${cwd}`);
-  assert.equal(calling.stopReason, 'tool_use', 'the step with the Agent call did not end on it');
-  // Text agy wrote before the call is a finished block of that step, and its answer after the call is the next step's.
-  console.log(`Agent step text: ${JSON.stringify(calling.text.slice(0, 80))}`);
-  const answered = mainReplies[mainReplies.indexOf(calling) + 1];
-  const open = (answered?.start ?? 0) - (calling.stop ?? 0);
-  console.log(`The Agent call stayed open ${Math.round(open / 1000)} s.`);
+  const [started] = toolUses(subagentLines, 'Agent');
+  assert(started, `agy's stand-in started no Claude Code agent; see ${cwd}`);
+  assert.equal(started.run_in_background, true, 'the Claude agent did not run in the background');
+  assert.equal(started.subagent_type, 'general-purpose', 'the stand-in named another agent type');
+  const turnEnds = mainReplies.filter((reply) => reply.stopReason === 'end_turn').length;
+  console.log(
+    `Agent ${JSON.stringify(started.model)}; ${turnEnds} turn end(s) in ${mainReplies.length} replies.`,
+  );
+  assert(turnEnds >= 2, `the run never waited as a turn's end while the agent worked; see ${cwd}`);
   if (longSubagent) {
-    assert(open > 180000, `the subagent did not wait: the call was open ${open} ms; see ${cwd}`);
+    // The wake that brings the answer comes after agy's 10-minute limit on a silent call.
+    const parked = mainReplies.find((reply) => reply.stopReason === 'end_turn');
+    const waited = (mainReplies.at(-1)?.start ?? 0) - (parked?.stop ?? 0);
+    console.log(`The stand-in's call was held ${Math.round(waited / 1000)} s.`);
+    assert(waited > 600000, `the run waited only ${waited} ms; see ${cwd}`);
   }
+  const models = subagentModels(subagentLines);
   assert(
-    !mainReplies.some((reply) => reply.rows.some((row) => row.includes('claude_code'))),
-    'the Agent call also drew a native display row',
-  );
-  // The subagent's own replies name the tool use that started it; a Claude model wrote them.
-  const subagentModels = subagentLines.flatMap(({ value }) =>
-    value.type === 'assistant' && typeof value.parent_tool_use_id === 'string'
-      ? [String(record(value.message).model)]
-      : [],
-  );
-  assert(
-    subagentModels.some((name) => /claude|haiku/i.test(name)),
-    `no Claude model answered as the subagent: ${[...new Set(subagentModels)].join(', ') || 'no subagent replies'}`,
+    models.some((name) => /claude|haiku|sonnet|opus/i.test(name)),
+    `no Claude model answered as the subagent: ${models.join(', ') || 'no subagent replies'}`,
   );
   assert.equal(mainReplies.at(-1)?.stopReason, 'end_turn', 'the last step does not end the turn');
   const results = subagentLines.filter((line) => line.value.type === 'result');
   assert.match(
     String(results.at(-1)?.value.result ?? ''),
     new RegExp(`${marker} alpha`),
-    "the Claude subagent's answer did not reach agy",
+    "the Claude subagent's answer did not reach Gemini",
   );
   console.log(
-    `PASS: agy spawned a Claude subagent (${[...new Set(subagentModels)].join(', ')}) with Claude Code's Agent tool and received its answer.`,
+    `PASS: Gemini started a Claude subagent (${models.join(', ')}) with invoke_subagent and got its answer back.`,
   );
+}
+
+if (withSubagentSteer) {
+  const marker = `STEERED_STAND_IN_${Date.now()}`;
+  const wait = 'node -e "setTimeout(() => {}, 8000)"';
+  const steerLines = await claude(
+    'subagent-steer',
+    [
+      `1. Use invoke_subagent once with the subagent type claude-general-purpose, Model flash_lite, and this exact prompt: "Run the shell command \`${wait}\` five times, one at a time, each as its own separate command, waiting for each to finish before the next. Then reply with DONE and how many you ran. If you receive a new instruction while working, follow it at once."`,
+      `2. Right after it starts, use send_message to send that subagent exactly: "Change of plan: run no more commands. Reply with exactly ${marker} followed by how many commands you had run."`,
+      '3. Wait for the subagent to report back, then reply with its answer and nothing else.',
+    ].join('\n'),
+    model,
+    subagentTools,
+    600000,
+  );
+  assert(
+    toolUses(steerLines, 'SendMessage').length,
+    `no SendMessage reached Claude Code; see ${cwd}`,
+  );
+  const answer = steerLines
+    .filter((line) => line.value.type === 'result')
+    .map((line) => String(line.value.result ?? ''))
+    .join('\n');
+  const steered = new RegExp(`${marker}\\D*(\\d+)`).exec(answer);
+  assert(steered, `the Claude subagent never followed Gemini's message; see ${cwd}`);
+  assert(Number(steered[1]) < 5, 'the message reached the subagent only after its run');
+  console.log(`PASS: Gemini's message reached the Claude subagent after ${steered[1]} command(s).`);
+}
+
+if (withSubagentKill) {
+  const wait = 'node -e "setTimeout(() => {}, 120000)"';
+  const killLines = await claude(
+    'subagent-kill',
+    [
+      `1. Use invoke_subagent once with the subagent type claude-general-purpose, Model flash_lite, and this exact prompt: "Run the shell command \`${wait}\` and then reply DONE."`,
+      '2. Right after it starts, use manage_subagents to kill that subagent.',
+      '3. Then reply with exactly KILLED and nothing else.',
+    ].join('\n'),
+    model,
+    subagentTools,
+    600000,
+  );
+  const [started] = toolUses(killLines, 'Agent');
+  assert(started, `agy's stand-in started no Claude Code agent; see ${cwd}`);
+  assert(toolUses(killLines, 'TaskStop').length, `Gemini's kill sent no TaskStop; see ${cwd}`);
+  console.log("PASS: Gemini's kill stopped the Claude subagent with TaskStop.");
 }
 console.log(
   `Claude ${spawnSync(invoke(['--version']).command, invoke(['--version']).args, { encoding: 'utf8' }).stdout.trim()}, Node ${process.version}`,
