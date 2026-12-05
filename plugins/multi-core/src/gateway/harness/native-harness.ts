@@ -1,6 +1,7 @@
 import type { OfferedTools } from '../claude-tools/offer.ts';
 import type { PermissionContext } from '../providers/mode-hook.ts';
 import type { Emit, MessagesRequest, MessagesResponse } from '../server/messages.ts';
+import type { RunMailbox } from './mailbox.ts';
 import type { NativeProgressObserver } from './progress.ts';
 
 /** The gateway contract implemented by provider-owned native harnesses. */
@@ -15,6 +16,11 @@ export interface NativeHarness {
     observe?: NativeProgressObserver,
     /** Claude Code tools this run's CLI may call (`claude-tools/offer.ts`), when any are offered. */
     tools?: OfferedTools,
+    /**
+     * Messages Claude Code sends the run while it works (`mailbox.ts`). A harness that
+     * can hand them to its CLI mid-run opens it; one that cannot leaves it closed.
+     */
+    mailbox?: RunMailbox,
   ): Promise<MessagesResponse>;
   /**
    * The scope's last reply as its durable native session record holds it, read

@@ -19,6 +19,7 @@ import {
   decodeAntigravityLine,
   matchesConversation,
 } from './cli.ts';
+import { postToInbox, takeInbox } from './inbox.ts';
 
 /** Per-line and retained-stderr bound, as for a one-shot run. */
 const maxLineBytes = 8 * 1024 * 1024;
@@ -80,6 +81,9 @@ export class AntigravityProcess {
   private readonly platform: NodeJS.Platform;
   private readonly policyFile: string;
   private readonly runFile: string;
+  /** Messages for the running turn (`inbox.ts`), which Multi's PreInvocation hook hands to agy's model. */
+  private readonly inbox: string;
+  private inboxWrites: Promise<void> = Promise.resolve();
   private readonly child: ChildProcess;
   private readonly decoder = new StringDecoder('utf8');
   private buffer = '';
@@ -109,9 +113,11 @@ export class AntigravityProcess {
     this.platform = options.platform ?? process.platform;
     this.policyFile = options.policyFile;
     this.runFile = runFileOf(options.policyFile);
+    this.inbox = inboxOf(options.policyFile);
     const env = antigravityEnvironment({
       ...options.env,
       MULTI_ANTIGRAVITY_POLICY: options.policyFile,
+      MULTI_ANTIGRAVITY_INBOX: this.inbox,
       ...(spec.toolsUrl ? { [TOOLS_URL]: spec.toolsUrl, [TOOLS_RUN_FILE]: this.runFile } : {}),
     });
     delete env[TOOLS_RUN];
@@ -259,6 +265,28 @@ export class AntigravityProcess {
     });
   }
 
+  /**
+   * A message for the running turn, from the main agent that started it. agy reads no
+   * input while a turn runs, so Multi's hook gives it to agy's model as a user message
+   * before the model's next call (agy's own `PreInvocation` hook, `injectSteps`).
+   */
+  post(text: string) {
+    this.inboxWrites = this.inboxWrites
+      .then(() => postToInbox(this.inbox, text))
+      .catch(() => {
+        // A message that cannot be written cannot be delivered; agy runs on without it.
+      });
+  }
+
+  /**
+   * The messages the hook never handed over, because the turn ended before agy's model
+   * was called again. Taking them stops the hook from also delivering them.
+   */
+  async takeInbox(): Promise<string[]> {
+    await this.inboxWrites;
+    return takeInbox(this.inbox);
+  }
+
   /** Ends agy's input so it saves and exits; a stuck agy is killed after a grace period. */
   async close() {
     this.closing = true;
@@ -269,8 +297,8 @@ export class AntigravityProcess {
       clearTimeout(timer);
     }
     await Promise.all(
-      [this.policyFile, this.runFile].map((file) =>
-        rm(file, { force: true }).catch(() => {
+      [this.policyFile, this.runFile, this.inbox].map((file) =>
+        rm(file, { force: true, recursive: true }).catch(() => {
           // A leftover file is inert: no agy reads it once its process is gone.
         }),
       ),
@@ -459,6 +487,10 @@ export class AntigravityProcess {
 
 function runFileOf(policyFile: string): string {
   return policyFile.replace(/\.json$/, '.run');
+}
+
+function inboxOf(policyFile: string): string {
+  return policyFile.replace(/\.json$/, '.inbox');
 }
 
 async function writeRun(file: string, run: string | undefined, platform: NodeJS.Platform) {

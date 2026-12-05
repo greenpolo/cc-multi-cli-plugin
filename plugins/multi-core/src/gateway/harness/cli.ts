@@ -7,6 +7,7 @@ import { abortGraceMs } from '../util/settle.ts';
 import { archiveHarnessReply } from './completion.ts';
 import { ExchangeRegistry, type HarnessExchange, replayPersisted } from './exchange.ts';
 import { classifyHarnessFailure } from './failure.ts';
+import type { RunMailbox } from './mailbox.ts';
 import type { NativeProgressObserver } from './progress.ts';
 import { type HarnessSession, type HarnessSessionBase, HarnessSessionStore } from './session.ts';
 
@@ -58,6 +59,8 @@ export type CliTurn<Selection> = {
   observe?: NativeProgressObserver;
   /** Claude Code tools the CLI may call in this turn, through the tool bridge. */
   tools?: OfferedTools;
+  /** Messages Claude Code sends while the turn runs; the harness opens it if it can take them. */
+  mailbox?: RunMailbox;
 };
 
 export type CliHarnessOptions<Saved extends HarnessSessionBase> = {
@@ -139,6 +142,7 @@ export abstract class CliHarness<Saved extends HarnessSessionBase, Selection> {
     context?: PermissionContext,
     observe?: NativeProgressObserver,
     tools?: OfferedTools,
+    mailbox?: RunMailbox,
   ): Promise<MessagesResponse> {
     if (this.closed) {
       throw new Error(`${this.tag} harness is closed`);
@@ -171,6 +175,7 @@ export abstract class CliHarness<Saved extends HarnessSessionBase, Selection> {
       key,
       observe,
       tools,
+      mailbox,
     };
     let exchange = this.exchanges.get(key);
     if (!exchange) {

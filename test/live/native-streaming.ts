@@ -34,12 +34,13 @@ import { isolatedEnvironment } from './environment.ts';
 const args = process.argv.slice(2);
 if (args.includes('--help')) {
   console.log(
-    'Usage: node test/live/native-streaming.ts [--model MODEL] [--worker] [--subagent [--long]]\nOne bounded Antigravity turn on the worker default model (its low variant when agy advertises one); --worker adds one Claude turn with an Antigravity worker; --subagent adds one Antigravity turn that spawns a Claude (haiku) subagent, which with --long first waits 200 seconds (past the default tool timeout of agy). Keeps temporary evidence; no global settings changes.',
+    'Usage: node test/live/native-streaming.ts [--model MODEL] [--worker] [--steer] [--subagent [--long]]\nOne bounded Antigravity turn on the worker default model (its low variant when agy advertises one); --worker adds one Claude turn with an Antigravity worker; --steer adds one Claude turn that starts a slow Antigravity worker in the background and redirects it mid-run with SendMessage; --subagent adds one Antigravity turn that spawns a Claude (haiku) subagent, which with --long first waits 200 seconds (past the default tool timeout of agy). Keeps temporary evidence; no global settings changes.',
   );
   process.exit(0);
 }
 const modelOption = args.includes('--model') ? args[args.indexOf('--model') + 1] : undefined;
 const withWorker = args.includes('--worker');
+const withSteer = args.includes('--steer');
 const withSubagent = args.includes('--subagent');
 const longSubagent = args.includes('--long');
 
@@ -268,6 +269,37 @@ if (withWorker) {
     'the worker answer did not reach its parent',
   );
   console.log('PASS: the worker handed its last message to its parent.');
+}
+
+if (withSteer) {
+  const marker = `STEERED_${Date.now()}`;
+  const base = id.replace(/-(low|medium|high|xhigh|max)$/, '');
+  const wait = 'node -e "setTimeout(() => {}, 8000)"';
+  const steerLines = await claude(
+    'steer',
+    [
+      `1. Use the Agent tool once, in the background (run_in_background true), with the general-purpose agent type, model ${base} and effort low, and this exact prompt: "Run the shell command \`${wait}\` five times, one at a time, each as its own separate command, waiting for each to finish before the next. Do not combine them. Then reply with DONE and how many you ran. If you receive a new instruction while working, follow it at once."`,
+      `2. Right after it starts, use SendMessage to send that agent exactly: "Change of plan: run no more commands. Reply with exactly ${marker} followed by how many commands you had run."`,
+      "3. Wait for the agent's result, then reply with its answer and nothing else.",
+    ].join('\n'),
+    'sonnet',
+    'Agent,SendMessage,Read,Glob,Grep,Bash',
+    600000,
+  );
+  const sent = steerLines.some((line) =>
+    JSON.stringify(line.value).includes('"name":"SendMessage"'),
+  );
+  assert(sent, `the main agent never called SendMessage; see ${cwd}`);
+  // The worker's own last message, as its parent received it.
+  const answer = steerLines
+    .filter((line) => line.value.type === 'result')
+    .map((line) => String(line.value.result ?? ''))
+    .join('\n');
+  const steered = new RegExp(`${marker}\\D*(\\d+)`).exec(answer);
+  assert(steered, `the worker never followed the message; see ${cwd}`);
+  const ran = Number(steered[1]);
+  assert(ran < 5, `the worker ran all ${ran} commands: the message reached it only after its run`);
+  console.log(`PASS: the main agent's message reached the running worker after ${ran} command(s).`);
 }
 
 if (withSubagent) {

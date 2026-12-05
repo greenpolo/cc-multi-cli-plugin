@@ -69,6 +69,8 @@ export interface ProviderRequest {
   permissionContext?: PermissionContext;
   /** Claude Code's results for the tools a native run called, on the request that brings them. */
   toolAnswers?: ReadonlyMap<string, ToolAnswer>;
+  /** What a main agent sent a running native run, delivered with the tool round this request answers. */
+  runMessages?: readonly string[];
   emit: TerminalEmit;
   startStream: () => void;
   /** Arms the non-streamed keepalive before a slow upstream wait; a stream needs none. */

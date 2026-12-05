@@ -232,14 +232,22 @@ prompt, worker, or step needs them, and the gateway strips them (and their
 `tool_reference` blocks) from every provider's tools and history. The mod defers
 them and refuses any call without an issued token. The run reaches Claude Code
 step by step, as Claude's own turn does (`server/steps.ts`): each reply ends after
-its rows once more text follows, and the engine's next request streams the same run
-on, without a native run of its own. Nothing is replayed or re-executed. Cursor supports Auto, Plan, and Bypass. Antigravity uses its native CLI
+its rows once more text follows or the run goes quiet, and the engine's next request
+streams the same run on, without a native run of its own. That request is the tool
+round where Claude Code delivers what a main agent sent the run with SendMessage (to
+a gateway, a `system` turn after the rows' results): the gateway lifts it out and posts it to the run's
+mailbox (`harness/mailbox.ts`), and a harness that can hands it to its CLI mid-run.
+Antigravity does so through agy's own `PreInvocation` hook, which adds it as a user
+message before agy's next model call; what the turn ended without reading becomes the
+conversation's next agy turn in the same reply. A message that arrives after a run's
+outcome is fixed becomes a new turn once the run ends. Nothing is replayed or re-executed. Cursor supports Auto, Plan, and Bypass. Antigravity uses its native CLI
 with Claude policy enforcement at the prompt boundary. Grok carries the same
 policy in its own run arguments, and each announced toolset is checked against
 it because an unknown removal is accepted and ignored by that CLI. Antigravity
-runs an allowlist built from the Claude grant: unmapped tools are denied in
-every mode, scheduling, messaging, task, and knowledge-deletion tools are always
-denied, and write tools cannot touch agy's own hook or config files.
+runs an allowlist built from the Claude grant: tools no Claude tool maps to (agy's
+own subagents and messaging, scheduling, tasks, MCP) follow Claude's mode, so Plan
+leaves them out and an explicit tool list can, and write tools cannot touch agy's own
+hook or config files.
 
 All three harnesses share their session store, in-flight exchange registry,
 response builder, durable completion, notices, failure classifier, and the
