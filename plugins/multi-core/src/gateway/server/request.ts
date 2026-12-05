@@ -241,7 +241,6 @@ export function authorizeRequest(
       '/multi/mod/display-tools',
       '/multi/mod/usage',
       '/multi/mod/usage/complete',
-      '/multi/mod/receipts',
       '/multi/mod/detach',
       '/multi/mod/compact/authorize',
       '/multi/mod/compact/cancel',

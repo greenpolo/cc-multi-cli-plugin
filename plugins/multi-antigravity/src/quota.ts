@@ -31,25 +31,42 @@ export function formatAntigravityQuota(status: AntigravityAccountStatus): {
 } {
   const details = status.quota.flatMap((group) => [
     group.name,
-    ...group.buckets.map((bucket) => {
-      const percent = Number((bucket.remaining_fraction * 100).toFixed(2));
-      const reset = bucket.reset_time ? `; resets ${bucket.reset_time}` : '';
-      return `  ${bucket.name}: ${percent}% remaining${reset}`;
-    }),
+    ...group.buckets.map(
+      (bucket) => `  ${bucket.name}: ${percentLeft(bucket)}${resetText(bucket)}`,
+    ),
   ]);
-  details.push(`AI credits: ${status.remaining_credits ?? 'unavailable'}`);
+  if (status.remaining_credits !== undefined) {
+    details.push(`AI credits: ${status.remaining_credits}`);
+  }
   return {
     summary:
       status.quota
         .flatMap((group) =>
-          group.buckets.map(
-            (bucket) =>
-              `${group.name} · ${bucket.name}: ${Number((bucket.remaining_fraction * 100).toFixed(2))}% remaining`,
-          ),
+          group.buckets.map((bucket) => `${group.name} · ${bucket.name}: ${percentLeft(bucket)}`),
         )
-        .join(' · ') || 'No native quota buckets reported',
+        .join(' · ') || 'No quota reported',
     details,
   };
+}
+
+function percentLeft(bucket: AntigravityQuotaBucket): string {
+  return `${Math.round(bucket.remaining_fraction * 100)}% left`;
+}
+
+/** agy reports a window that has not started (an unused bucket) with a reset at the epoch. */
+function resetText(bucket: AntigravityQuotaBucket): string {
+  const reset = bucket.reset_time ? Date.parse(bucket.reset_time) : Number.NaN;
+  if (!Number.isFinite(reset) || reset <= 0) {
+    return '';
+  }
+  const when = new Date(reset).toLocaleString(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+  return ` · resets ${when}`;
 }
 
 /** Parse the command envelope emitted by `agy -p /usage --output-format json`. */
@@ -93,21 +110,18 @@ export async function readAntigravityAccountStatus(
     env,
     platform,
   });
-  // Both commands must finish within the usage pane's 8.5s deadline.
-  const timeoutMs = options.timeoutMs ?? 3500;
-  const usage = await runCommand(executable, ['/usage'], env, platform, timeoutMs, options.spawn);
+  const timeoutMs = options.timeoutMs ?? 7000;
+  // Both run at once, within the /quota command's 8.5 s deadline.
+  const [usage, credits] = await Promise.all([
+    runCommand(executable, ['/usage'], env, platform, timeoutMs, options.spawn),
+    runCommand(executable, ['/credits'], env, platform, timeoutMs, options.spawn).catch(
+      () => undefined,
+    ),
+  ]);
   const parsedUsage = parseAntigravityCommandEnvelope(usage);
   if (!parsedUsage.quota) {
     throw new Error('agy did not return native usage data');
   }
-  const credits = await runCommand(
-    executable,
-    ['/credits'],
-    env,
-    platform,
-    timeoutMs,
-    options.spawn,
-  ).catch(() => undefined);
   const parsedCredits = parseAntigravityCommandEnvelope(credits);
   return {
     quota: parsedUsage.quota,

@@ -33,7 +33,7 @@ const adapter: ProviderAdapter = {
       worker: { defaultId: () => OPENAI_DEFAULT_WORKER_MODEL },
       fallbackModel: `multi/openai/${MODELS['openai-luna']}`,
       prepare: (input, model) => prepareOpenAIRequest(input, model, authFile),
-      // Read even when signed out, so the usage pane reports the failed login itself.
+      // Read even when signed out, so `/quota` reports the failed login itself.
       usage: openAIUsageReader(authFile),
     };
   },

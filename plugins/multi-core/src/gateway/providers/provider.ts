@@ -19,7 +19,7 @@ export interface ProviderManifest {
   label: string;
   /** `direct`: Claude Code runs the tools. `harness`: the provider's SDK or CLI does. */
   kind: 'direct' | 'harness';
-  /** Position among providers in `/model`, the worker types and the usage pane. */
+  /** Position among providers in `/model`, the worker types and `/quota`. */
   order: number;
   /** What runs a worker of this provider, for the Agent type's description. */
   runs: string;

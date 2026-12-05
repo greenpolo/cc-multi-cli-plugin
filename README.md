@@ -76,8 +76,8 @@ Paste this into any coding agent:
 
 Run `claude`. `/model` lists the external models next to Claude's; `/effort` sets effort where the model supports it. Any agent type runs on a provider model when the Agent tool's `model` parameter names one, as a subagent with live progress, elapsed time and cancellation. Claude's permission mode governs every provider; see [permissions](docs/permissions.md). `claude --resume <session-id>` resumes a saved session.
 
-Use `/multi-usage` to open a provider usage menu with quotas, billed spend where
-available, session tokens, and worker receipts. Set `MULTI_RECEIPTS_FILE` before
+Type `/quota` to see the quota of the provider model you are using (agy's own
+`/quota`, for an Antigravity model). Set `MULTI_RECEIPTS_FILE` before
 starting Claude to append JSONL receipts. See [usage and receipts](docs/usage.md).
 
 ## Documentation

@@ -16,7 +16,7 @@ every run: an API key silently outranks the browser login and would move billing
 from the subscription to metered xAI credit.
 
 The CLI renews its own access token — measured at six hours — from a refresh
-token it stores, and asks for a new sign-in periodically. `/multi-usage` reports
+token it stores, and asks for a new sign-in periodically. `/quota` reports
 whether a renewable login is present rather than counting down that short clock,
 and a failed run says to run `grok login`.
 

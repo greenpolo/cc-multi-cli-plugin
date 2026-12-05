@@ -205,7 +205,7 @@ function standardUsage(
   };
 }
 
-/** What the whole turn consumed, for receipts and the usage pane; never the context. */
+/** What the whole turn consumed, for receipts; never the context. */
 function consumption(usage: HarnessUsageFields | undefined) {
   const fields: Array<[Exclude<keyof HarnessUsageFields, 'context'>, ConsumptionKey]> = [
     ['input', 'consumed_input_tokens'],
