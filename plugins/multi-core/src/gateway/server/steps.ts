@@ -155,12 +155,21 @@ export class StepRun {
     return this.parkedStep !== undefined;
   }
 
+  /** The step each request that resumed the run was served, by request: a retry gets it again. */
+  private readonly resumes = new Map<string, number>();
+
   /** The step a request resuming the parked run is served. */
-  resume(): number {
+  resume(request: string): number {
     const step = this.parkedStep ?? this.steps.length - 1;
     this.parkedStep = undefined;
+    this.resumes.set(request, step);
     this.mailbox.resumed();
     return step;
+  }
+
+  /** The step an earlier request that resumed the run was served, when `request` is its retry. */
+  resumedAt(request: string): number | undefined {
+    return this.resumes.get(request);
   }
 
   /**
@@ -169,13 +178,16 @@ export class StepRun {
    * their notices in a new request, as it would a Claude main agent. A step with rows
    * waits for them to close first; a step Claude Code already runs is not this one.
    */
-  private park() {
-    if (this.settled || this.signal.aborted || this.parked || this.calls.size > 0) {
-      return;
+  private park(): boolean {
+    if (this.parked) {
+      return true;
+    }
+    if (this.settled || this.signal.aborted || this.calls.size > 0) {
+      return false;
     }
     const step = this.current;
     if (step.closed || step.rows.length) {
-      return;
+      return false;
     }
     this.endOpenBlocks();
     const visible = step.blocks.some((index) => {
@@ -191,6 +203,7 @@ export class StepRun {
     this.close(this.steps.length - 1);
     this.steps.push({ blocks: [], rows: [], closed: false, final: false });
     this.parkedStep = this.steps.length - 1;
+    return true;
   }
 
   get signal(): AbortSignal {

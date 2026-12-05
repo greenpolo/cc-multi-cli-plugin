@@ -56,6 +56,10 @@ export async function removeAntigravityToolRelay(
   const unlock = await lockStateFile(`${file}.multi-lock`, { waitMs: lockWaitMs });
   try {
     const config = await readConfig(file);
+    // Read again under the lock: an entry someone changed meanwhile may not be Multi's.
+    if (relayOf(config) === undefined) {
+      return;
+    }
     if (isRecord(config.mcpServers)) {
       const { [TOOL_SERVER]: _relay, ...servers } = config.mcpServers;
       config.mcpServers = servers;

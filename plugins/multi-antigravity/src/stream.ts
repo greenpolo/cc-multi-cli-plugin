@@ -129,6 +129,9 @@ export class AntigravityProcess {
             HTTPS_PROXY: options.door.key.proxyUrl,
             https_proxy: options.door.key.proxyUrl,
             AGY_CA_CERT: options.door.caFile,
+            // agy's commands inherit the proxy; what they run on this machine goes direct.
+            NO_PROXY: noProxy(options.env ?? process.env),
+            no_proxy: noProxy(options.env ?? process.env),
           }
         : {}),
     });
@@ -206,6 +209,8 @@ export class AntigravityProcess {
         }
       });
     }
+    // An agy that is gone has no use for its door: its key opens nothing more.
+    void this.exited.then(() => this.door?.release());
     this.child.stdout?.on('data', (chunk: Buffer) => this.consume(chunk));
     this.child.stderr?.on('data', (chunk: Buffer) => {
       this.stderr = `${this.stderr}${chunk.toString('utf8')}`.slice(-maxLineBytes);
@@ -588,12 +593,25 @@ export class AntigravityProcesses {
       throw new AntigravityCliError('Antigravity processes are closed', 'spawn');
     }
     const policyFile = path.join(this.policyDirectory, `${randomUUID()}.json`);
-    const started = new AntigravityProcess(spec, {
-      identity,
-      policyFile,
-      platform: this.platform,
-      ...(spec.standIns && door ? { door: await openDoor(door, policyFile, this.platform) } : {}),
-    });
+    const opened =
+      spec.standIns && door ? await openDoor(door, policyFile, this.platform) : undefined;
+    let started: AntigravityProcess;
+    try {
+      // Closed while the door opened: nothing new is started.
+      if (this.closed) {
+        throw new AntigravityCliError('Antigravity processes are closed', 'spawn');
+      }
+      started = new AntigravityProcess(spec, {
+        identity,
+        policyFile,
+        platform: this.platform,
+        ...(opened ? { door: opened } : {}),
+      });
+    } catch (error) {
+      opened?.key.release();
+      await rm(opened?.caFile ?? '', { force: true }).catch(() => undefined);
+      throw error;
+    }
     this.processes.set(identity, started);
     return started;
   }
@@ -664,15 +682,22 @@ function fits(agy: AntigravityProcess, spec: AntigravityProcessSpec) {
   );
 }
 
+/** The person's own proxy exceptions, with this machine added. */
+function noProxy(env: NodeJS.ProcessEnv): string {
+  const given = (env.NO_PROXY ?? env.no_proxy ?? '').split(',').map((host) => host.trim());
+  return [...new Set([...given.filter(Boolean), 'localhost', '127.0.0.1', '::1'])].join(',');
+}
+
 /**
  * A key through the provider door for one agy, and the certificates it trusts: the door's
  * own for the hosts it decrypts, after any the person already gave agy in `AGY_CA_CERT`.
  */
 async function openDoor(door: DoorAccess, policyFile: string, platform: NodeJS.Platform) {
   const caFile = policyFile.replace(/\.json$/, '.ca.pem');
-  const own = process.env.AGY_CA_CERT
-    ? await readFile(process.env.AGY_CA_CERT, 'utf8').catch(() => '')
-    : '';
+  // A certificate file of Multi's own (an outer session's agy) is not the person's.
+  const given = process.env.AGY_CA_CERT;
+  const own =
+    given && !given.endsWith('.ca.pem') ? await readFile(given, 'utf8').catch(() => '') : '';
   const key = door.open();
   try {
     await mkdir(path.dirname(caFile), { recursive: true });

@@ -24,6 +24,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile } from 'node:fs/promises';
 import type http from 'node:http';
 import path from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import type {
   AgentType,
   DoorRequest,
@@ -48,6 +49,11 @@ const MANAGED = 'Managed by Multi; do not edit.';
 const pingMs = 15_000;
 /** agy's state settles between its calls; parking waits this long for it to stay put. */
 const parkDebounceMs = 750;
+/**
+ * An `invoke_subagent` whose stand-in has not called yet holds parking off this long: agy
+ * may still be setting up its workspace, or a permission hook refused it.
+ */
+const invokeGraceMs = 30_000;
 
 /** agy's tier names, as the Claude model each stands for when Gemini picks one. */
 const TIER_MODELS: Record<string, string> = { pro: 'opus', flash: 'sonnet', flash_lite: 'haiku' };
@@ -100,13 +106,18 @@ export async function ensureStandIns(
     const file = path.join(directory, name, 'agent.md');
     const content = standInFile(type);
     const current = await readFile(file, 'utf8').catch(() => undefined);
+    if (current !== undefined && !current.includes(MANAGED)) {
+      // The person's own agent of that name stays, and is not a stand-in.
+      names.delete(name);
+      continue;
+    }
     if (current !== content) {
       await mkdir(path.dirname(file), { recursive: true });
       await atomicWriteFile(file, content);
     }
   }
   const digest = createHash('sha256')
-    .update(JSON.stringify([...names.keys()].sort()))
+    .update(JSON.stringify(types.filter((type) => names.has(standInName(type.name)))))
     .digest('hex')
     .slice(0, 16);
   return { names, digest };
@@ -135,11 +146,19 @@ type StandIn = {
   unread: string[];
   /** Messages that came before the agent's id. */
   waiting: string[];
+  /** The last answer written, and its call's turn count, for a retry of that call. */
+  last?: { answer: string; turns: number };
   killing: boolean;
   killed: boolean;
 };
 
-type Invocation = { prompt: string; role?: string; tier?: string; branch: boolean };
+type Invocation = {
+  prompt: string;
+  role?: string;
+  tier?: string;
+  branch: boolean;
+  at: number;
+};
 
 /** What agy's model call carries that tells whose call it is. */
 type Call = {
@@ -202,6 +221,7 @@ function answerChunk(answer: string, model: string): string {
 /** The function calls in one passed-on SSE stream, as they arrive. */
 class CallReader {
   private buffer = '';
+  private readonly decoder = new StringDecoder('utf8');
   private readonly onCall: (name: string, args: Record<string, unknown>) => void;
   count = 0;
 
@@ -210,7 +230,7 @@ class CallReader {
   }
 
   chunk(data: Buffer) {
-    this.buffer += data.toString('utf8');
+    this.buffer += this.decoder.write(data);
     let end = this.buffer.indexOf('\n');
     while (end >= 0) {
       this.line(this.buffer.slice(0, end).trim());
@@ -220,6 +240,7 @@ class CallReader {
   }
 
   end() {
+    this.buffer += this.decoder.end();
     this.line(this.buffer.trim());
     this.buffer = '';
   }
@@ -299,25 +320,32 @@ export class StandIns {
   private readonly standIns = new Map<string, StandIn>();
   /** Every other agent's state: calling the model, running tools, or idle. */
   private readonly agents = new Map<string, 'calling' | 'tools' | 'idle'>();
+  /** Each agy conversation's parent, as its calls name it. */
+  private readonly parents = new Map<string, string>();
   /** `invoke_subagent` calls Gemini made for a stand-in, by agy name, not yet started. */
   private readonly invoked = new Map<string, Invocation[]>();
   private parkTimer: NodeJS.Timeout | undefined;
 
   /** The agy turn now running lends its tools; none between turns. */
   bind(turn: StandInTurn | undefined) {
+    clearTimeout(this.parkTimer);
     this.turn = turn;
     this.agents.clear();
-    turn?.mailbox.openNotices((notice) => this.notice(notice));
-    turn?.mailbox.onResume(() => this.checkPark());
+    this.invoked.clear();
+    if (!turn) {
+      // agy's turn ends only once its subagents have: a call still held is one agy left.
+      for (const standIn of this.standIns.values()) {
+        this.release(standIn);
+      }
+      return;
+    }
+    turn.mailbox.openNotices((notice) => this.notice(notice));
+    turn.mailbox.onResume(() => this.checkPark());
   }
 
   /** agy is gone: held calls are already closed with it, and nothing more is answered. */
   close() {
-    clearTimeout(this.parkTimer);
-    this.turn = undefined;
-    for (const standIn of this.standIns.values()) {
-      this.release(standIn);
-    }
+    this.bind(undefined);
     this.standIns.clear();
   }
 
@@ -330,37 +358,63 @@ export class StandIns {
     if (!call) {
       return undefined;
     }
+    const cascade = text(call.labels.cascade_id) || 'main';
+    const parent = text(call.labels.parent_cascade_id);
+    if (parent) {
+      this.parents.set(cascade, parent);
+    }
     const subagent = text(call.labels.subagent_type);
     if (subagent.startsWith(PREFIX)) {
       this.standInCall(request.res, subagent, call);
       return 'answered';
     }
-    const cascade = text(call.labels.cascade_id) || 'main';
+    if (!this.turn) {
+      return undefined;
+    }
+    return this.watch(cascade);
+  }
+
+  /** Watches a Gemini call's answer for the calls that concern stand-ins. */
+  private watch(cascade: string): DoorTap {
     this.agents.set(cascade, 'calling');
-    const reader = new CallReader((name, args) => this.observe(cascade, name, args));
+    // A message's answer waits until agy has the whole reply, and so has the call too.
+    const after: (() => void)[] = [];
+    const reader = new CallReader((name, args) => this.observe(cascade, name, args, after));
     return {
       chunk: (data) => reader.chunk(data),
-      end: () => {
+      end: (complete) => {
         reader.end();
-        this.agents.set(cascade, reader.count > 0 ? 'tools' : 'idle');
+        this.agents.set(cascade, complete && reader.count > 0 ? 'tools' : 'idle');
+        if (complete) {
+          for (const action of after) {
+            action();
+          }
+        }
         this.checkPark();
       },
     };
   }
 
   /** Gemini's own calls that concern a stand-in, seen as they pass through. */
-  private observe(cascade: string, name: string, args: Record<string, unknown>) {
+  private observe(
+    cascade: string,
+    name: string,
+    args: Record<string, unknown>,
+    after: (() => void)[],
+  ) {
     if (name === 'invoke_subagent') {
       this.invoke(args);
     } else if (name === 'send_message') {
       // agy hands a message over only between a subagent's model calls: the held one ends.
-      for (const standIn of this.targets(cascade, argument(args, 'Recipient', 'recipient'))) {
-        this.answer(standIn, 'Message received.');
-      }
+      const recipients = this.targets(cascade, argument(args, 'Recipient', 'recipient'));
+      after.push(() => {
+        for (const standIn of recipients) {
+          this.answer(standIn, 'Message received.');
+        }
+      });
     } else if (name === 'manage_subagents') {
-      // Only a kill followed by agy closing the held call stops the Claude agent.
-      for (const standIn of this.targets(cascade, killed(args))) {
-        standIn.killing = true;
+      for (const standIn of this.targets(cascade, killed(args), true)) {
+        this.kill(standIn);
       }
     }
   }
@@ -376,49 +430,101 @@ export class StandIns {
       role: text(argument(args, 'Role', 'role')) || undefined,
       tier: text(argument(args, 'Model', 'model')) || undefined,
       branch: text(argument(args, 'Workspace', 'workspace')) === 'branch',
+      at: Date.now(),
     });
     this.invoked.set(type, queue);
   }
 
-  private targets(cascade: string, recipients: unknown): StandIn[] {
+  /**
+   * The stand-ins `recipients` names: by conversation id, or all of the sender's children
+   * (`@children`). A kill reaches their descendants too, as agy's own does.
+   */
+  private targets(cascade: string, recipients: unknown, descendants = false): StandIn[] {
     const ids = idsOf(recipients);
-    // `@children` (or another `@` group) names every subagent of the sender.
-    const group = ids.some((id) => id.startsWith('@'));
-    return [...this.standIns.values()].filter(
-      (standIn) => ids.includes(standIn.cascade) || (group && standIn.parent === cascade),
-    );
+    const roots = ids.includes('@children') ? [...ids, cascade] : ids;
+    return [...this.standIns.values()].filter((standIn) => {
+      if (ids.includes(standIn.cascade)) {
+        return true;
+      }
+      if (!descendants) {
+        return ids.includes('@children') && standIn.parent === cascade;
+      }
+      return this.ancestors(standIn.cascade).some((ancestor) => roots.includes(ancestor));
+    });
+  }
+
+  private ancestors(cascade: string): string[] {
+    const found: string[] = [];
+    let current = this.parents.get(cascade);
+    while (current && !found.includes(current)) {
+      found.push(current);
+      current = this.parents.get(current);
+    }
+    return found;
+  }
+
+  /**
+   * Gemini killed a stand-in: the held call agy is closing, or none, ends its Claude agent.
+   * A kill agy refused leaves a call that never closes, and the agent runs on.
+   */
+  private kill(standIn: StandIn) {
+    if (standIn.held) {
+      standIn.killing = true;
+      return;
+    }
+    this.stop(standIn);
+  }
+
+  private stop(standIn: StandIn) {
+    if (standIn.killed) {
+      return;
+    }
+    standIn.killed = true;
+    if (standIn.agentId) {
+      this.claude('TaskStop', { task_id: standIn.agentId }, () => {
+        // A stop Claude Code refuses leaves an agent that ends on its own.
+      });
+    }
   }
 
   private standInCall(res: http.ServerResponse, name: string, call: Call) {
     const cascade = text(call.labels.cascade_id);
-    const turns = call.contents.length;
-    let standIn = cascade ? this.standIns.get(cascade) : undefined;
+    const standIn = cascade ? this.standIns.get(cascade) : undefined;
     const held = this.hold(res, call.model);
-    if (!standIn) {
-      const type = this.turn?.types.get(name);
-      const messages = lastMessages(call.contents);
-      const invocation = this.invocation(name, messages.join('\n\n'));
-      if (!(cascade && type && invocation && this.turn)) {
-        // A stand-in Gemini did not start in this session (or one Multi cannot run now).
-        this.write(held, 'This Claude Code agent can run only when Multi started it.');
-        return;
-      }
-      standIn = {
-        cascade,
-        parent: text(call.labels.parent_cascade_id),
-        type,
-        held,
-        turns,
-        unread: [],
-        waiting: [],
-        killing: false,
-        killed: false,
-      };
-      this.standIns.set(cascade, standIn);
-      this.watchClose(standIn, held);
-      this.start(standIn, invocation, messages.join('\n\n') || invocation.prompt);
+    if (!this.turn) {
+      this.write(held, 'The Antigravity turn that ran this Claude Code agent has ended.');
       return;
     }
+    if (standIn) {
+      this.again(standIn, held, call);
+      return;
+    }
+    const type = this.turn.types.get(name);
+    const invocation = this.invocation(name, lastMessages(call.contents).join('\n\n'));
+    if (!(cascade && type && invocation)) {
+      // A stand-in Gemini did not start in this session (or one Multi cannot run now).
+      this.write(held, 'This Claude Code agent can run only when Multi started it.');
+      return;
+    }
+    const started: StandIn = {
+      cascade,
+      parent: text(call.labels.parent_cascade_id),
+      type,
+      held,
+      turns: call.contents.length,
+      unread: [],
+      waiting: [],
+      killing: false,
+      killed: false,
+    };
+    this.standIns.set(cascade, started);
+    this.watchClose(started, held);
+    this.start(started, invocation);
+  }
+
+  /** A later call of a stand-in: a message for its agent, or a retry of the call before. */
+  private again(standIn: StandIn, held: Held, call: Call) {
+    const turns = call.contents.length;
     const retry = turns === standIn.turns;
     if (standIn.held) {
       this.release(standIn);
@@ -430,6 +536,11 @@ export class StandIns {
       this.answer(standIn, standIn.unread.splice(0).join('\n\n'));
       return;
     }
+    if (standIn.last?.turns === turns) {
+      // agy lost the answer it was given and asks again.
+      this.answer(standIn, standIn.last.answer);
+      return;
+    }
     if (!retry) {
       for (const message of lastMessages(call.contents)) {
         this.message(standIn, message);
@@ -438,24 +549,31 @@ export class StandIns {
     this.checkPark();
   }
 
-  /** The `invoke_subagent` this first call answers to: its prompt's, or the oldest. */
+  /**
+   * The `invoke_subagent` this first call answers to: the one with its prompt, or the only
+   * one queued for its type. Several that match none start nothing.
+   */
   private invocation(name: string, prompt: string): Invocation | undefined {
     const queue = this.invoked.get(name);
     if (!queue?.length) {
       return undefined;
     }
-    const index = Math.max(
-      0,
-      queue.findIndex((item) => item.prompt.trim() === prompt.trim()),
-    );
-    const [found] = queue.splice(index, 1);
+    const index = queue.findIndex((item) => item.prompt.trim() === prompt.trim());
+    if (index < 0 && queue.length > 1) {
+      return undefined;
+    }
+    const [found] = queue.splice(Math.max(index, 0), 1);
     return found;
   }
 
-  private start(standIn: StandIn, invocation: Invocation, prompt: string) {
+  /**
+   * Starts the Claude agent with the prompt Gemini's own `invoke_subagent` carried, as it
+   * came from Google, not with what the stand-in's call says.
+   */
+  private start(standIn: StandIn, invocation: Invocation) {
     const input: Record<string, unknown> = {
       description: (invocation.role ?? standIn.type).slice(0, 80),
-      prompt,
+      prompt: invocation.prompt,
       subagent_type: standIn.type,
       run_in_background: true,
       model: (invocation.tier && TIER_MODELS[invocation.tier]) ?? defaultModel,
@@ -464,14 +582,20 @@ export class StandIns {
     this.claude('Agent', input, (answer) => {
       const id = /agentId:\s*([\w-]+)/.exec(answer.text)?.[1];
       if (answer.isError || !id) {
+        // A stand-in whose agent never started is gone: a later message reaches nothing.
         this.finish(standIn, `Claude Code could not start the agent: ${answer.text}`);
+        this.standIns.delete(standIn.cascade);
         return;
       }
       standIn.agentId = id;
+      if (standIn.killed) {
+        standIn.killed = false;
+        this.stop(standIn);
+        return;
+      }
       for (const message of standIn.waiting.splice(0)) {
         this.message(standIn, message);
       }
-      this.checkPark();
     });
   }
 
@@ -488,7 +612,10 @@ export class StandIns {
     });
   }
 
-  /** Calls a Claude Code tool for a stand-in; a failure is the stand-in's answer. */
+  /**
+   * Calls a Claude Code tool for a stand-in; a failure is the stand-in's answer. Once it
+   * settles, the run may wait only on its agents.
+   */
   private claude(name: string, input: Record<string, unknown>, then: (answer: ToolAnswer) => void) {
     const turn = this.turn;
     if (!turn) {
@@ -499,7 +626,8 @@ export class StandIns {
       .call(name, input)
       .then(then, (error: unknown) =>
         then({ text: error instanceof Error ? error.message : String(error), isError: true }),
-      );
+      )
+      .finally(() => this.checkPark());
   }
 
   /** Claude Code's report of a background agent; true when it was a stand-in's. */
@@ -509,6 +637,8 @@ export class StandIns {
       return false;
     }
     if (!standIn.killed) {
+      // Its parent hears of it next: the run is busy until that call is answered.
+      this.agents.set(standIn.parent || 'main', 'tools');
       this.finish(standIn, noticeText(notice));
     }
     return true;
@@ -524,16 +654,25 @@ export class StandIns {
   }
 
   private hold(res: http.ServerResponse, model: string): Held {
+    res.on('error', () => res.destroy());
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
     res.flushHeaders();
-    const ping = setInterval(() => res.write(': ping\n\n'), pingMs);
+    const ping = setInterval(() => {
+      if (res.destroyed || res.writableEnded) {
+        clearInterval(ping);
+        return;
+      }
+      res.write(': ping\n\n');
+    }, pingMs);
     ping.unref();
     return { res, ping, model };
   }
 
   private write(held: Held, answer: string) {
     clearInterval(held.ping);
-    held.res.end(answerChunk(answer, held.model));
+    if (!held.res.destroyed) {
+      held.res.end(answerChunk(answer, held.model));
+    }
   }
 
   private answer(standIn: StandIn, answer: string) {
@@ -542,6 +681,7 @@ export class StandIns {
       return;
     }
     standIn.held = undefined;
+    standIn.last = { answer, turns: standIn.turns };
     this.write(held, answer);
   }
 
@@ -563,13 +703,8 @@ export class StandIns {
         return;
       }
       standIn.held = undefined;
-      if (standIn.killing && !standIn.killed) {
-        standIn.killed = true;
-        if (standIn.agentId) {
-          this.claude('TaskStop', { task_id: standIn.agentId }, () => {
-            // A stop Claude Code refuses leaves an agent that ends on its own.
-          });
-        }
+      if (standIn.killing) {
+        this.stop(standIn);
       }
     });
   }
@@ -577,7 +712,8 @@ export class StandIns {
   /**
    * agy now waits only on Claude agents: every stand-in that runs is held with its agent
    * started, and every other agent of agy is idle. Claude Code's reply then ends, as a
-   * Claude main agent's does while its background agents work.
+   * Claude main agent's does while its background agents work. While the reply cannot end
+   * yet (a tool call or a row still open), it is asked again.
    */
   private checkPark() {
     clearTimeout(this.parkTimer);
@@ -585,8 +721,8 @@ export class StandIns {
       return;
     }
     this.parkTimer = setTimeout(() => {
-      if (this.waitsOnlyOnStandIns()) {
-        this.turn?.mailbox.park();
+      if (this.waitsOnlyOnStandIns() && !this.turn?.mailbox.park()) {
+        this.checkPark();
       }
     }, parkDebounceMs);
     this.parkTimer.unref();
@@ -599,7 +735,13 @@ export class StandIns {
     if ([...this.agents.values()].some((state) => state !== 'idle')) {
       return false;
     }
+    const now = Date.now();
+    const starting = [...this.invoked.values()].some((queue) =>
+      queue.some((invocation) => now - invocation.at < invokeGraceMs),
+    );
     const running = [...this.standIns.values()].filter((standIn) => standIn.held);
-    return running.length > 0 && running.every((standIn) => standIn.agentId !== undefined);
+    return (
+      !starting && running.length > 0 && running.every((standIn) => standIn.agentId !== undefined)
+    );
   }
 }

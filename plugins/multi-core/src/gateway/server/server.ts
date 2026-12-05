@@ -3,7 +3,7 @@ import type { Server } from 'node:http';
 import http from 'node:http';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { promptBesideNotices, requestNotices } from '../claude-tools/notices.ts';
+import { promptBesideNotices, requestNotices, type TaskNotice } from '../claude-tools/notices.ts';
 import { agentTypes, HARNESS_TOOLS, newToolCallId } from '../claude-tools/offer.ts';
 import type { PreparedRequest } from '../direct/request.ts';
 import { UpstreamFailure } from '../direct/request.ts';
@@ -276,13 +276,9 @@ export function createNativeGateway({
     // A retry that differs only by a fresh system reminder is the same request.
     const request = `${nativeSpelling(body.model)}\0${harnessHistoryHash(body.messages, { stripReminders: true })}`;
     const held = steps.current(scope);
-    if (held?.parked && held.provider === provider && resumable(exchange, held)) {
-      // Claude Code woke the main agent with its background agents' notices.
-      return serveStep(exchange, held, held.resume(), deliverHandback);
-    }
-    if (held?.request === request && held.provider === provider) {
-      // Claude Code retried the request that started the run: its first step again.
-      return serveStep(exchange, held, 0, deliverHandback);
+    const step = held?.provider === provider ? heldStep(exchange, held, request) : undefined;
+    if (held && step !== undefined) {
+      return serveStep(exchange, held, step, deliverHandback);
     }
     const run = steps.start(scope, provider, request);
     const offer = offerTools(exchange, provider, run);
@@ -412,7 +408,9 @@ export function createNativeGateway({
     live.run.answer(exchange.toolAnswers);
     // Notices of background agents the run started, delivered at this tool round.
     for (const notice of requestNotices(exchange.body)) {
-      live.run.mailbox.notify(notice);
+      if (!live.run.mailbox.notify(notice)) {
+        live.run.post(otherNotice(notice));
+      }
     }
     // What the main agent sent the run while it worked goes to the running CLI.
     const late = (exchange.runMessages ?? []).filter((text) => !live.run.post(text));
@@ -779,6 +777,7 @@ export function createNativeGateway({
       path: url.pathname,
       permissionContext,
     });
+    leaveParkedRun(exchange, route);
     if (!external) {
       return handleAnthropic(exchange);
     }
@@ -786,6 +785,20 @@ export function createNativeGateway({
       return handleHarness(exchange, route);
     }
     return handleHosted(exchange, route);
+  }
+  /**
+   * A main-loop request of the scope on another model (`/model` switched away) replaces a
+   * run parked there, which would otherwise wait for the whole session. Claude Code's
+   * side requests send no Agent tool and leave it alone.
+   */
+  function leaveParkedRun(exchange: ProviderRequest, route: string) {
+    const held = steps.current(harnessScope(exchange));
+    const tools = exchange.body.tools;
+    const main =
+      Array.isArray(tools) && tools.some((tool) => isRecord(tool) && tool.name === 'Agent');
+    if (held?.parked && held.provider !== route && main) {
+      held.abort('Another model replaced the waiting native run');
+    }
   }
   function handleMod(
     req: http.IncomingMessage,
@@ -908,6 +921,7 @@ export function createNativeGateway({
     }
   });
   doors.listen(server);
+  server.on('close', () => doors.close());
   server.on('listening', () => {
     const address = server.address();
     if (address && typeof address === 'object') {
@@ -915,6 +929,21 @@ export function createNativeGateway({
     }
   });
   return server;
+}
+
+/** The step of the scope's run that `request` takes up, when it takes one up. */
+function heldStep(exchange: ProviderRequest, held: StepRun, request: string): number | undefined {
+  const resumed = held.resumedAt(request);
+  if (resumed !== undefined) {
+    // Claude Code retried a request that resumed the run: the same step again.
+    return resumed;
+  }
+  if (held.parked && resumable(exchange, held)) {
+    // Claude Code woke the main agent with its background agents' notices.
+    return held.resume(request);
+  }
+  // Claude Code retried the request that started the run: its first step again.
+  return held.request === request ? 0 : undefined;
 }
 
 /**
@@ -927,8 +956,28 @@ function resumable(exchange: ProviderRequest, run: StepRun): boolean {
     run.abort('A new prompt replaced the waiting native run');
     return false;
   }
-  const taken = requestNotices(exchange.body).filter((notice) => run.mailbox.notify(notice));
-  return taken.length > 0 || run.settled;
+  if (run.settled) {
+    // A run that ended while it waited: a failure is its reply; a finished run's notices
+    // start the next turn, as they would for a Claude main agent.
+    return !run.succeeded;
+  }
+  // Another background task's notice goes to the CLI as a message; the run waits on.
+  for (const notice of requestNotices(exchange.body)) {
+    if (!run.mailbox.notify(notice)) {
+      run.post(otherNotice(notice));
+    }
+  }
+  return true;
+}
+
+/** A notice for a background task the run did not start, as its CLI reads it. */
+function otherNotice(notice: TaskNotice): string {
+  return [
+    `Claude Code reports that its background task ${notice.taskId} ${notice.status}: ${notice.summary}`,
+    notice.result,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 }
 
 /**

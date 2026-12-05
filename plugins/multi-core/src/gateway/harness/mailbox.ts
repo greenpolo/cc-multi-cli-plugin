@@ -23,8 +23,10 @@ export class RunMailbox {
   private receiver: ((text: string) => void) | undefined;
   private noticeReceiver: ((notice: TaskNotice) => boolean) | undefined;
   private opened = false;
-  /** Set by the run: ends Claude Code's reply while the run waits. */
-  parker: (() => void) | undefined;
+  /** Set by the run: ends Claude Code's reply while the run waits; false when it cannot now. */
+  parker: (() => boolean) | undefined;
+  /** Notices already handed over: a retried request carries them again. */
+  private readonly seen = new Set<string>();
   private resumer: (() => void) | undefined;
 
   /** The harness takes the run's messages from now on. */
@@ -58,14 +60,28 @@ export class RunMailbox {
     this.noticeReceiver = receiver;
   }
 
-  /** Hands a notice to the run; false when it is not for an agent this run waits on. */
+  /**
+   * Hands a notice to the run; false when it is not for an agent this run waits on. One
+   * it already took (a retried request carries it again) counts as taken, once more.
+   */
   notify(notice: TaskNotice): boolean {
-    return this.noticeReceiver?.(notice) ?? false;
+    const key = JSON.stringify([notice.taskId, notice.toolUseId, notice.status, notice.result]);
+    if (this.seen.has(key)) {
+      return true;
+    }
+    const taken = this.noticeReceiver?.(notice) ?? false;
+    if (taken) {
+      this.seen.add(key);
+    }
+    return taken;
   }
 
-  /** The CLI waits only on background agents now: end Claude Code's reply, keep the run. */
-  park() {
-    this.parker?.();
+  /**
+   * The CLI waits only on background agents now: end Claude Code's reply, keep the run.
+   * False when the reply cannot end yet (a tool call or a row is still open); ask again.
+   */
+  park(): boolean {
+    return this.parker?.() ?? false;
   }
 
   /** The harness hears when a request resumed its parked run, to park it again if it still waits. */

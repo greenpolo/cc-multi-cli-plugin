@@ -359,6 +359,13 @@ if (withSubagent) {
     `Agent ${JSON.stringify(started.model)}; ${turnEnds} turn end(s) in ${mainReplies.length} replies.`,
   );
   assert(turnEnds >= 2, `the run never waited as a turn's end while the agent worked; see ${cwd}`);
+  if (longSubagent) {
+    // The wake that brings the answer comes after agy's 10-minute limit on a silent call.
+    const parked = mainReplies.find((reply) => reply.stopReason === 'end_turn');
+    const waited = (mainReplies.at(-1)?.start ?? 0) - (parked?.stop ?? 0);
+    console.log(`The stand-in's call was held ${Math.round(waited / 1000)} s.`);
+    assert(waited > 600000, `the run waited only ${waited} ms; see ${cwd}`);
+  }
   const models = subagentModels(subagentLines);
   assert(
     models.some((name) => /claude|haiku|sonnet|opus/i.test(name)),

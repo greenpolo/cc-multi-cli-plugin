@@ -33,6 +33,7 @@ export type OfferedTools = {
 
 const AGENT_LINE = /^- ([A-Za-z0-9][\w:.-]*): (.+)$/;
 const AGENT_LIST = 'Available agent types for the Agent tool:';
+const AGENT_HEADING = /Available agent types for the Agent tool:/g;
 
 function textsOf(content: unknown): string[] {
   if (typeof content === 'string') {
@@ -45,19 +46,25 @@ function textsOf(content: unknown): string[] {
     : [];
 }
 
-/** The `- name: description` lines that follow `heading` (or start `text`), up to the first other line. */
-function listedTypes(text: string, heading?: string): AgentType[] {
-  const start = heading === undefined ? 0 : text.lastIndexOf(heading);
-  if (start < 0) {
+/** The `- name: description` lines right after `heading`'s last match in `text`. */
+function listedTypes(text: string, heading: RegExp): AgentType[] {
+  const found = [...text.matchAll(heading)].at(-1);
+  if (found?.index === undefined) {
     return [];
   }
   const types: AgentType[] = [];
-  const lines = text.slice(start + (heading?.length ?? 0)).split(/\r?\n/);
-  for (const line of heading === undefined ? lines : lines.slice(1)) {
+  const lines = text
+    .slice(found.index + found[0].length)
+    .split(/\r?\n/)
+    .slice(1);
+  for (const line of lines) {
     const match = AGENT_LINE.exec(line);
     if (!match) {
-      if (heading !== undefined && types.length) {
+      if (types.length) {
         break;
+      }
+      if (line.trim()) {
+        return types;
       }
       continue;
     }
@@ -71,16 +78,20 @@ function listedTypes(text: string, heading?: string): AgentType[] {
 /**
  * The agent types Claude Code offers. Claude Code 2.1.329 and later list them in a system
  * message ("Available agent types for the Agent tool:", one `- name: description` line
- * each); earlier releases listed them in the Agent tool's own description.
+ * each); earlier releases listed them in the Agent tool's own description. Only Claude
+ * Code's own text is read: the system prompt and system messages first, then the user
+ * turns it adds reminders to, never a reply.
  */
 export function agentTypes(body: MessagesRequest): AgentType[] {
-  const texts = [
-    ...textsOf(body.system),
-    ...(body.messages ?? []).flatMap((message) => textsOf(message.content)),
+  const messages = body.messages ?? [];
+  const sources = [
+    textsOf(body.system),
+    messages.filter((message) => message.role === 'system').flatMap((m) => textsOf(m.content)),
+    messages.filter((message) => message.role === 'user').flatMap((m) => textsOf(m.content)),
   ];
-  for (const text of texts.reverse()) {
-    if (text.includes(AGENT_LIST)) {
-      const types = listedTypes(text, AGENT_LIST);
+  for (const texts of sources) {
+    for (const text of [...texts].reverse()) {
+      const types = text.includes(AGENT_LIST) ? listedTypes(text, AGENT_HEADING) : [];
       if (types.length) {
         return types;
       }
@@ -90,7 +101,7 @@ export function agentTypes(body: MessagesRequest): AgentType[] {
     ? body.tools.find((tool) => isRecord(tool) && tool.name === 'Agent')
     : undefined;
   return isRecord(agent) && typeof agent.description === 'string'
-    ? listedTypes(agent.description)
+    ? listedTypes(agent.description, /agent types[^\n]*:/gi)
     : [];
 }
 

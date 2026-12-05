@@ -80,9 +80,24 @@ export function requestNotices(body: MessagesRequest): TaskNotice[] {
 export function promptBesideNotices(body: MessagesRequest): boolean {
   const messages = body.messages ?? [];
   const lastAssistant = messages.findLastIndex((message) => message.role === 'assistant');
-  return messages
-    .slice(lastAssistant + 1)
-    .filter((message) => message.role === 'user')
-    .flatMap((message) => texts(message.content))
-    .some((text) => text.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim());
+  const turn = messages.slice(lastAssistant + 1).filter((message) => message.role === 'user');
+  // An image or a document is a prompt, text or none.
+  const attached = turn.some(
+    (message) =>
+      Array.isArray(message.content) &&
+      message.content.some(
+        (block) => isRecord(block) && (block.type === 'image' || block.type === 'document'),
+      ),
+  );
+  return (
+    attached ||
+    turn
+      .flatMap((message) => texts(message.content))
+      .some((text) =>
+        text
+          .replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '')
+          .replace(/<task-notification>[\s\S]*?<\/task-notification>/g, '')
+          .trim(),
+      )
+  );
 }
