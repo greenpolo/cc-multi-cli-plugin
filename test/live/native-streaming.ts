@@ -130,6 +130,8 @@ async function claude(
       // The Antigravity adapter connects only where this is set.
       MULTI_ANTIGRAVITY: '1',
       CLAUDE_CODE_MAX_TURNS: '12',
+      // A print run otherwise stops background agents 10 minutes after its last turn.
+      CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: '0',
     }),
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -338,7 +340,7 @@ if (withSubagent) {
   const marker = `CLAUDE_SUBAGENT_${Date.now()}`;
   // Past agy's 10-minute limit on a silent model call: the held call must stay open.
   const wait = longSubagent
-    ? 'first run this exact Bash command in the foreground with a timeout of 720000 ms: `node -e "setTimeout(() => {}, 660000)"` (it prints nothing and takes 11 minutes; wait for it), then '
+    ? 'first run this exact Bash command twice, one after the other, each in the foreground with a timeout of 400000 ms: `node -e "setTimeout(() => {}, 330000)"` (each prints nothing and takes 5.5 minutes; wait for each, 11 minutes in all), then '
     : '';
   const subagentLines = await claude(
     'subagent',
