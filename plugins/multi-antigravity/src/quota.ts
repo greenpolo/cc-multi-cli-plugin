@@ -32,7 +32,7 @@ export function formatAntigravityQuota(status: AntigravityAccountStatus): {
   const details = status.quota.flatMap((group) => [
     group.name,
     ...group.buckets.map(
-      (bucket) => `  ${bucket.name}: ${percentLeft(bucket)}${resetText(bucket)}`,
+      (bucket) => `  ${bucketName(bucket)}: ${percentLeft(bucket)}${resetText(bucket)}`,
     ),
   ]);
   if (status.remaining_credits !== undefined) {
@@ -42,11 +42,18 @@ export function formatAntigravityQuota(status: AntigravityAccountStatus): {
     summary:
       status.quota
         .flatMap((group) =>
-          group.buckets.map((bucket) => `${group.name} · ${bucket.name}: ${percentLeft(bucket)}`),
+          group.buckets.map(
+            (bucket) => `${group.name} · ${bucketName(bucket)}: ${percentLeft(bucket)}`,
+          ),
         )
         .join(' · ') || 'No quota reported',
     details,
   };
+}
+
+/** agy names a bucket `Weekly Limit Remaining`; the line already says what is left. */
+function bucketName(bucket: AntigravityQuotaBucket): string {
+  return bucket.name.replace(/\s+remaining$/i, '');
 }
 
 function percentLeft(bucket: AntigravityQuotaBucket): string {

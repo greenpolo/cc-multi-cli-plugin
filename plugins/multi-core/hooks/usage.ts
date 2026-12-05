@@ -52,8 +52,12 @@ function quotaText(rows: readonly QuotaRow[], model: string | undefined): string
   if (own) {
     return block(own);
   }
-  const signedIn = rows.filter((row) => row.status === 'ready');
-  const shown = signedIn.map(block);
+  const shown = rows.flatMap((row) => {
+    if (row.status === 'ready') {
+      return [block(row)];
+    }
+    return row.status === 'error' ? [`${row.name}: could not read the quota`] : [];
+  });
   return [
     ...shown,
     `${shown.length ? '' : 'No provider reported a quota. '}Claude's own limits are under /usage.`,
