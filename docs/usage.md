@@ -1,27 +1,22 @@
 # Usage and receipts
 
-Run `/multi-usage` in a Multi session to open the native Claude Mods usage
-pane. It starts with an overview of all five providers. Select a provider for
-quota, billing, and session token details; select **Receipts** for completed
-worker and main-turn records. Use the buttons or left/right arrows to switch
-views, up/down to scroll, **Refresh** or `r` to reload, and Escape to close.
+Type `/quota` to see your account quota, the same command agy answers. With a
+provider model as the main agent, `/quota` shows that provider's quota: for an
+Antigravity model, agy's own quota groups (Gemini, Claude and GPT), the percent
+left in each window, when it resets in your local time, and your AI credits. With a
+Claude model, it shows every signed-in provider's quota; Claude's own limits stay
+under Claude Code's `/usage`.
 
-| Provider | Account information in the menu |
+| Provider | Quota shown |
 | --- | --- |
 | OpenAI / Codex | Native account quota windows, percent used, reset times, plan and credits when reported |
-| Cursor | Account subscription usage percentages and billing-cycle resets, plus billed token totals and charged USD for this session's active native agents |
+| Cursor | Account subscription usage percentages and billing-cycle resets |
 | OpenCode Zen | Go subscription quota windows and resets when entitled; prepaid balance and billed API spend require the billing console |
-| Antigravity | Native account quota groups, remaining percentages, reset times, and AI credit balance when reported |
+| Antigravity | Native account quota groups, percent left, reset times, and AI credit balance when reported |
 | Grok | Local login/renewal status; an access-token expiry is shown only without a refresh token. The CLI exposes no account quota, and local token presence does not prove the login remains accepted. |
 
-Unavailable and disabled providers stay visible. Missing billing data is never
-shown as a zero charge. The menu also shows session token counts for every
-provider and keeps these separate from account quota and charges.
-
-Opening or refreshing the pane performs read-only account lookups, without model
-inference. Account results are cached for 30 seconds; Refresh requests fresh data.
-A failed provider lookup does not prevent the others from displaying. The only
-slash command is `/multi-usage`; receipts and billing live within its menu.
+`/quota` makes read-only account lookups, never a model call, and always asks the
+provider afresh. A provider that cannot be reached says so; the others still show.
 
 Runtime totals cover requests observed by this session's gateway; a new session or
 `/reload-plugins` starts a new in-memory view. Claude subscription passthrough is not included in these totals.
@@ -67,7 +62,7 @@ Cursor uses the SDK's per-run counters. Antigravity differences its native
 cumulative counters across continuations. Estimates remain a fallback when native
 counts are unavailable. These runtime counts do not establish a monetary charge.
 
-Cursor billed usage in the menu is a separate, provider-owned view covering each native agent's
+Cursor billed usage is a separate, provider-owned view covering each native agent's
 lifetime, potentially including previous sessions. Local billing entries
 are per turn, rather than gateway requests. Costs are in USD cents; missing cost
 means not yet available, while a reported zero can represent included usage. Billing
@@ -86,8 +81,9 @@ Go subscription allowance and the prepaid Zen wallet are different account data.
 An account without Go entitlement has no Go quota to display; this does not mean
 its prepaid balance is zero.
 
-Antigravity quota comes from separate, read-only native CLI invocations:
+Antigravity quota comes from two read-only native CLI invocations, run at once:
 `agy -p /usage --output-format json` and `agy -p /credits --output-format json`.
+A window agy has not started yet shows no reset time.
 These use the same native login as workers and do not run model inference or send
 commands into an active worker. Credits remain credits, with no assumed dollar
 conversion. A failed credit lookup does not hide a successful quota lookup.

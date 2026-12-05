@@ -1,5 +1,4 @@
 import { providerManifests } from '../providers/provider.ts';
-import type { UsageSnapshot } from './receipts.ts';
 
 type UsageProvider = string;
 interface ProviderUsageRow {
@@ -25,33 +24,6 @@ export type ProviderUsageReader = (session: string) => Promise<{
   details: string[];
   status?: ProviderUsageRow['status'];
 }>;
-function sessionLines(snapshot: UsageSnapshot, provider: UsageProvider): string[] {
-  const entries = snapshot.entries.filter((entry) => entry.provider === provider);
-  const totals = { input: 0, output: 0, read: 0, write: 0, requests: 0, calls: 0 };
-  for (const entry of entries) {
-    totals.input += entry.usage.input_tokens;
-    totals.output += entry.usage.output_tokens;
-    totals.read += entry.usage.cache_read_input_tokens;
-    totals.write += entry.usage.cache_creation_input_tokens;
-    totals.requests += entry.requests;
-    totals.calls += entry.usage.model_calls ?? 0;
-  }
-  const count = (value: number) => value.toLocaleString('en-US');
-  const context = snapshot.contexts?.[provider];
-  const window = context
-    ? `context ${count(context.input_tokens + context.cache_read_input_tokens + context.cache_creation_input_tokens)} · `
-    : '';
-  const calls = totals.calls ? ` · ${count(totals.calls)} model calls` : '';
-  return [
-    `This session: ${count(totals.requests)} completed requests${calls}`,
-    `Tokens: ${window}consumed ${count(totals.input)} input · cached ${count(totals.read)} read`,
-    `Output: ${count(totals.output)} · cache written ${count(totals.write)}`,
-    ...(entries.some((entry) => entry.source !== 'provider')
-      ? ['Includes estimated or unavailable counts; see session receipts for provenance.']
-      : []),
-  ];
-}
-
 /** Read-only account lookups are cached and coalesced independently of model requests. */
 export class ProviderUsageDashboard {
   private readonly cache = new Map<string, { expires: number; view: ProviderUsageView }>();
@@ -63,18 +35,14 @@ export class ProviderUsageDashboard {
     this.now = options.now ?? Date.now;
   }
 
-  async read(
-    session: string,
-    snapshot: UsageSnapshot,
-    refresh = false,
-  ): Promise<ProviderUsageView> {
+  async read(session: string, refresh = false): Promise<ProviderUsageView> {
     const active = this.pending.get(session);
     if (active) {
-      return this.withSession(await active, snapshot);
+      return active;
     }
     const saved = this.cache.get(session);
     if (!refresh && saved && saved.expires > this.now()) {
-      return this.withSession(saved.view, snapshot);
+      return saved.view;
     }
     const request = this.collect(session);
     this.pending.set(session, request);
@@ -87,7 +55,7 @@ export class ProviderUsageDashboard {
         }
       }
       this.cache.set(session, { expires: this.now() + 30000, view });
-      return this.withSession(view, snapshot);
+      return view;
     } finally {
       this.pending.delete(session);
     }
@@ -123,22 +91,15 @@ export class ProviderUsageDashboard {
           return {
             ...row,
             status: 'error',
-            summary: 'Could not refresh provider usage',
-            details: ['Check the provider login or connection, then refresh.', ...row.details],
+            summary: 'Could not read the quota',
+            details: [
+              'Could not read the quota. Check the provider login or connection.',
+              ...row.details,
+            ],
           };
         }
       }),
     );
     return { updatedAt: new Date(this.now()).toISOString(), providers: rows };
-  }
-
-  private withSession(view: ProviderUsageView, snapshot: UsageSnapshot): ProviderUsageView {
-    return {
-      ...view,
-      providers: view.providers.map((row) => ({
-        ...row,
-        details: [...row.details, ...sessionLines(snapshot, row.id)],
-      })),
-    };
   }
 }

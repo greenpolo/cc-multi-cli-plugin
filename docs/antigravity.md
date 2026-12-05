@@ -181,7 +181,7 @@ A turn's `result` usage is the sum of every model call agy made in that turn;
 each call's own usage arrives earlier on its `agent_response` step. The Messages
 response therefore reports the last call's input and cache reads in its standard
 fields, which Claude Code reads as the worker's live context, and the turn sums as
-`multi_usage.consumed_*` with `model_calls`, which receipts and `/multi-usage`
+`multi_usage.consumed_*` with `model_calls`, which receipts
 charge as spend. The resume difference applies only to the sums; the last call is
 already that call's own count. Gemini on Antigravity reports no prompt caching,
 so its consumed input looks large next to Claude or Codex workers. An uncertain run is never replayed. If a run reports a conversation

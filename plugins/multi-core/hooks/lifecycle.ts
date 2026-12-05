@@ -1,10 +1,6 @@
 import type { EngineInterface, Register, Timer } from 'claude-code';
 import { atom, read, update } from 'claude-code';
-import type {
-  MultiCoreDisplayTools,
-  MultiCorePolicy,
-  MultiCoreUsagePane,
-} from '../types/multi-core.d.ts';
+import type { MultiCoreDisplayTools, MultiCorePolicy } from '../types/multi-core.d.ts';
 import { shortStep, stepText, workerName } from './brand.ts';
 import { forgetKey, getJson, isActive, postJson, type Wire } from './gateway.ts';
 import { isHarnessModel, isMultiModel } from './provider.ts';
@@ -36,10 +32,6 @@ const routedSpawns = atom(
 const displayTools = atom(
   { plugin: 'multi-core', key: 'displayTools' } as const,
   { registered: [] } as MultiCoreDisplayTools,
-);
-const usagePanes = atom(
-  { plugin: 'multi-core', key: 'usagePanes' } as const,
-  {} as Record<string, MultiCoreUsagePane>,
 );
 
 const rowsClient = ($: EngineInterface): RowsClient => ({
@@ -277,10 +269,6 @@ async function forgetSession($: EngineInterface, sessionId: string, signal: Abor
   await update($, claudeTypes, () => []);
   await update($, routedSpawns, () => ({}));
   await update($, displayTools, () => ({ registered: [] }));
-  await update($, usagePanes, (held) => {
-    const { [sessionId]: _closed, ...others } = held;
-    return others;
-  });
   $.ui.status(undefined);
   if (await isActive(wire($))) {
     await postJson(wire($), '/multi/mod/detach', { sessionId }, { timeoutMs: 1000, signal });

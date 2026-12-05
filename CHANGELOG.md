@@ -8,6 +8,13 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 
 Multi starts with plain `claude`: install the plugins, run `/reload-plugins`, and it works. The `claude-multi` launcher is gone.
 
+- **`/quota` shows the quota of the model you are using.** With a Gemini model as the
+  main agent, `/quota` answers as agy's own `/quota` does: Gemini and Claude/GPT quota
+  groups, the percent left in each window, reset times in local time, and AI credits.
+  On a Claude model it lists every signed-in provider's quota. It replaces the
+  `/multi-usage` pane, which is gone; `MULTI_RECEIPTS_FILE` still saves receipts.
+  Claude Code's own `/usage` cannot take provider rows (a mod cannot hook inside it).
+
 - **A main agent can steer a running Gemini worker.** SendMessage to a background
   worker on an Antigravity model now reaches it mid-run, as it reaches a Claude subagent:
   Gemini reads it before its next model call, through a second Multi hook entry in agy's

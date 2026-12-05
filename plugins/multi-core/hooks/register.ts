@@ -75,8 +75,8 @@ export const register: Register = (on, options) => {
     await serveSession($);
     if (await isActive(wire($))) {
       await $.command.register({
-        name: 'multi-usage',
-        description: 'Open provider quotas, spend, and session receipts.',
+        name: 'quota',
+        description: "Show the quota of the model you're using",
         immediate: true,
       });
       await greet($, await $.session.id(), await $.session.cwd());

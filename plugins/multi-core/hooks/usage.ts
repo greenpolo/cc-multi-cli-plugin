@@ -1,20 +1,9 @@
 import type { EngineInterface, Register } from 'claude-code';
 import { atom, read, update } from 'claude-code';
-import type { MultiCoreUsagePane } from '../types/multi-core.d.ts';
-import { accepted, getJson, type Wire } from './gateway.ts';
-import { withBounded } from './state.ts';
-import type { UsagePaneProps } from './usage-view.ts';
+import { accepted, type GatewayResponse, getJson, type Wire } from './gateway.ts';
 
-// State values are named where they are read: the engine's scan reads an atom's plugin and key
-// from this file's own source, not across an import.
-const usagePanes = atom(
-  { plugin: 'multi-core', key: 'usagePanes' } as const,
-  {} as Record<string, MultiCoreUsagePane>,
-);
-
-/** A provider dashboard can take a few seconds; the command's own budget is 10 s. */
+/** A provider's account lookup can take a few seconds; the command's own budget is 10 s. */
 const usageTimeoutMs = 8500;
-const maximumPanes = 16;
 
 const modKeys = atom(
   { plugin: 'multi-core', key: 'modKeys' } as const,
@@ -29,169 +18,52 @@ const wire = ($: EngineInterface): Wire => ({
   keys: { read: () => read($, modKeys), save: (change) => update($, modKeys, change) },
 });
 
+type QuotaRow = { id: string; name: string; status: string; summary: string; details: string[] };
+type QuotaView = GatewayResponse & { providers?: QuotaRow[] };
+
+/**
+ * `/quota`, the command agy and other CLIs answer with their account quota. The provider
+ * running the main agent answers alone; on a Claude model every signed-in provider answers,
+ * and Claude's own limits stay under Claude Code's `/usage`.
+ */
 export const register = (on: Parameters<Register>[0], _options?: Parameters<Register>[1]) => {
-  on('command.run', { command: 'multi-usage' }, async ($, event) => {
+  on('command.run', { command: 'quota' }, async ($, event) => {
     if (event.args.trim()) {
-      return { text: 'Use /multi-usage without arguments.' };
+      return { text: 'Use /quota without arguments.' };
     }
-    const session = await $.session.id();
-    const response = dashboard(accepted(await fetchUsage($, session)));
-    if (!response) {
-      return {
-        text: 'Multi usage is unavailable: the Multi gateway is not running in this session.',
-      };
-    }
-    // The pane draws from this state: writing it redraws an open pane without an invalidate.
-    await update($, usagePanes, (held) =>
-      withBounded<MultiCoreUsagePane>(held, session, response, maximumPanes),
+    const view = accepted(
+      await getJson<QuotaView>(
+        wire($),
+        '/multi/mod/usage',
+        { sessionId: await $.session.id(), view: 'providers', refresh: 'true' },
+        { timeoutMs: usageTimeoutMs },
+      ),
     );
-    const summary = response.providers
-      .map((provider) => `${provider.name}: ${provider.summary}`)
-      .join('\n');
-    try {
-      const opened = await $.ui.open({
-        id: 'multi-usage',
-        title: 'Multi usage',
-        focus: true,
-        closeOnEscape: true,
-        rows: 20,
-      });
-      if (opened.isPlaced) {
-        return {};
-      }
-      // The pane waits undrawn (a surface that places no panes): say so, and show the numbers.
-      $.ui.toast(`Multi usage: ${opened.reason}`);
-      return { text: summary };
-    } catch {
-      return { text: summary };
+    if (!view?.providers) {
+      return { text: 'Quota is unavailable: Multi is not running in this session.' };
     }
-  });
-  on('ui.render', { component: 'Pane' }, async ($, event, next) => {
-    if (event.requestId !== 'multi-usage' || event.surface !== 'terminal') {
-      return next(event);
-    }
-    const props = (await read($, usagePanes))[await $.session.id()];
-    if (!props) {
-      return next(event);
-    }
-    const { Client } = $.ui.resolve(event);
-    return Client({ key: 'usage', module: './usage-view.ts', props, width: '100%', flexGrow: 1 });
-  });
-  on('ui.message', { element: 'usage' }, async ($, event, next) => {
-    if (event.requestId !== 'multi-usage' || event.element !== 'usage' || !record(event.data)) {
-      return next(event);
-    }
-    const action = event.data.action;
-    if (action !== 'refresh' && action !== 'receipts') {
-      return next(event);
-    }
-    const session = await $.session.id();
-    const previous = (await read($, usagePanes))[session];
-    if (!previous) {
-      return next(event);
-    }
-    const response =
-      action === 'refresh'
-        ? await fetchUsage($, session, true)
-        : await getJson(
-            wire($),
-            '/multi/mod/receipts',
-            { sessionId: session },
-            { timeoutMs: usageTimeoutMs },
-          );
-    const props = updatePane(previous, action, accepted(response));
-    await update($, usagePanes, (held) =>
-      withBounded<MultiCoreUsagePane>(held, session, props, maximumPanes),
-    );
-    return { props };
+    return { text: quotaText(view.providers, await $.session.model()) };
   });
 };
 
-function fetchUsage($: EngineInterface, session: string, refresh = false) {
-  const query: Record<string, string> = { sessionId: session, view: 'providers' };
-  if (refresh) {
-    query.refresh = 'true';
+function quotaText(rows: readonly QuotaRow[], model: string | undefined): string {
+  const main = /^multi\/([a-z]+)\//.exec(model ?? '')?.[1];
+  const own = rows.find((row) => row.id === main);
+  if (own) {
+    return block(own);
   }
-  return getJson(wire($), '/multi/mod/usage', query, { timeoutMs: usageTimeoutMs });
+  const shown = rows.flatMap((row) => {
+    if (row.status === 'ready') {
+      return [block(row)];
+    }
+    return row.status === 'error' ? [`${row.name}: could not read the quota`] : [];
+  });
+  return [
+    ...shown,
+    `${shown.length ? '' : 'No provider reported a quota. '}Claude's own limits are under /usage.`,
+  ].join('\n\n');
 }
 
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-function dashboard(value: unknown): UsagePaneProps | undefined {
-  if (!record(value) || typeof value.updatedAt !== 'string' || !Array.isArray(value.providers)) {
-    return undefined;
-  }
-  if (
-    !value.providers.every(
-      (item) =>
-        record(item) &&
-        typeof item.id === 'string' &&
-        typeof item.name === 'string' &&
-        typeof item.status === 'string' &&
-        typeof item.summary === 'string' &&
-        Array.isArray(item.details) &&
-        item.details.every((line) => typeof line === 'string'),
-    )
-  ) {
-    return undefined;
-  }
-  return value as UsagePaneProps;
-}
-/** Props are plain data: a field without a value is left out, never set to undefined. */
-function updatePane(previous: UsagePaneProps, action: string, response: unknown): UsagePaneProps {
-  const { error: _error, ...kept } = previous;
-  if (action === 'refresh') {
-    const refreshed = dashboard(response);
-    return refreshed
-      ? {
-          ...refreshed,
-          ...(previous.receiptLines ? { receiptLines: previous.receiptLines } : {}),
-        }
-      : { ...previous, error: 'Refresh failed. Showing the previous values.' };
-  }
-  if (!record(response) || !Array.isArray(response.receipts)) {
-    return { ...previous, error: 'Could not load receipts.' };
-  }
-  return {
-    ...kept,
-    receiptLines: response.receipts.slice(-20).reverse().flatMap(receiptLines),
-  };
-}
-function receiptLines(value: unknown): string[] {
-  if (!record(value) || !record(value.usage)) {
-    return [];
-  }
-  const owner = typeof value.agentId === 'string' ? value.agentId : 'Main turn';
-  return [
-    `${owner} · ${String(value.outcome)}${value.incomplete ? ' (incomplete)' : ''} · ${String(value.time)}`,
-    `  ${receiptUsage(value.usage, value.requests, value.context)}`,
-    ...(Array.isArray(value.entries) ? value.entries.flatMap(receiptEntry) : []),
-  ];
-}
-/**
- * Context and consumption side by side: a harness that resends its whole context
- * on every model call without a cache reads as a small context and a large spend.
- */
-function receiptUsage(usage: Record<string, unknown>, requests: unknown, context: unknown) {
-  const count = (value: unknown) =>
-    typeof value === 'number' ? value.toLocaleString('en-US') : '0';
-  const calls =
-    typeof usage.model_calls === 'number' ? ` · ${count(usage.model_calls)} model calls` : '';
-  const window = record(context)
-    ? `context ${count(
-        [context.input_tokens, context.cache_read_input_tokens, context.cache_creation_input_tokens]
-          .filter((item) => typeof item === 'number')
-          .reduce((sum, item) => sum + item, 0),
-      )} · `
-    : '';
-  return `${String(requests)} requests${calls} · ${window}consumed ${count(usage.input_tokens)} input · cached ${count(usage.cache_read_input_tokens)} · ${count(usage.output_tokens)} output`;
-}
-function receiptEntry(value: unknown): string[] {
-  if (!record(value)) {
-    return [];
-  }
-  return [
-    `  ${String(value.provider)} · ${String(value.model ?? 'model unreported')} · effort ${String(value.effort ?? 'unreported')} · ${String(value.endpoint ?? 'endpoint unreported')} · ${String(value.source)}`,
-  ];
+function block(row: QuotaRow): string {
+  return [`${row.name} quota`, ...(row.details.length ? row.details : [row.summary])].join('\n');
 }

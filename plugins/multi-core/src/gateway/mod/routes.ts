@@ -58,11 +58,7 @@ export async function handleModRoute(
 ) {
   const { bridge, receipts, billed, dashboard, rows } = context;
   try {
-    if (
-      ['/multi/mod/usage', '/multi/mod/receipts', '/multi/mod/usage/complete'].includes(
-        url.pathname,
-      )
-    ) {
+    if (['/multi/mod/usage', '/multi/mod/usage/complete'].includes(url.pathname)) {
       if (!receipts) {
         throw new Error('Usage accounting is unavailable');
       }
