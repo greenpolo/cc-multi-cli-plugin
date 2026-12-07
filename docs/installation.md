@@ -2,21 +2,23 @@
 
 ## Requirements
 
-- Node 24.12 or newer from a persistent installation. Setup records its executable path.
-- Claude Code 2.1.272 or newer with function hooks. `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`
-  would block the local gateway, so the launcher replaces it for its session with
-  `DISABLE_AUTOUPDATER`, `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`, `DISABLE_BUG_COMMAND` and
-  `DISABLE_FEEDBACK_COMMAND`.
+- Claude Code 2.1.287 or newer, where Claude Mods (the function hooks Multi runs on) are on
+  by default.
+- Node 24.12 or newer on `PATH`. Each gateway records the Node it ran on, so a Claude
+  desktop app session whose `PATH` holds no Node still finds it once a terminal session has
+  run.
+- `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` also blocks Multi's calls to its local gateway,
+  so a session with it set runs as plain Claude and says so. Set `DISABLE_AUTOUPDATER`,
+  `DISABLE_TELEMETRY`, `DISABLE_ERROR_REPORTING`, `DISABLE_BUG_COMMAND` and
+  `DISABLE_FEEDBACK_COMMAND` instead.
 - A proxy (`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`) and a caller-set `ANTHROPIC_BASE_URL` are
   honored for Claude's own traffic: the gateway forwards it through the proxy to that base URL.
-  Node reads the proxy variables at startup only, so the installed command starts the launcher
-  with `NODE_USE_ENV_PROXY=1`; a launcher started by hand needs it set.
 - Remote Control works in a session signed in to claude.ai. There the gateway is Claude Code's
-  local HTTPS proxy instead of its base URL, and Claude Code trusts a certificate made for that
-  session only. Your own `HTTPS_PROXY`, `NO_PROXY` and `NODE_EXTRA_CA_CERTS` still apply, and the
-  commands Claude runs see them unchanged. With an API key, another provider, your own
-  `ANTHROPIC_BASE_URL`, or `MULTI_GATEWAY_TRANSPORT=base-url`, the gateway is the base URL and
-  Claude Code turns Remote Control off.
+  local HTTPS proxy instead of its base URL, and Claude Code trusts a certificate Multi makes
+  for this installation. Your own `HTTPS_PROXY`, `NO_PROXY` and `NODE_EXTRA_CA_CERTS` still
+  apply, and the commands Claude runs see them unchanged. With an API key, another provider,
+  your own `ANTHROPIC_BASE_URL`, or `MULTI_GATEWAY_TRANSPORT=base-url`, the gateway is the base
+  URL and Claude Code turns Remote Control off.
 - OpenAI: the official Codex CLI (`codex`) and a ChatGPT login.
 - Cursor: the official Cursor SDK login. No separate Cursor CLI is required.
 - OpenCode Zen: a Zen API key in OpenCode's auth store or `OPENCODE_API_KEY`.
@@ -35,126 +37,102 @@ In Claude Code, add the marketplace and install the providers you want:
 /plugin install multi-antigravity@cc-multi-cli-plugin
 /plugin install multi-grok@cc-multi-cli-plugin
 /reload-plugins
-/multi-core:setup
 ```
 
-Each provider pulls in `multi-core`. Setup writes one marked PATH block to the
-applicable shell file: `~/.bashrc`, `~/.zshrc`, fish's config file, or the
-PowerShell profile. It writes wrappers and shims under Multi's platform data
-directory. It never shadows `claude` unless you ask for that name; `claude-multi`
-starts Multi. Open a new terminal after setup.
+Each provider pulls in `multi-core`. There is no launch command: when a session starts (or
+`/reload-plugins` loads the plugin), Multi's mod starts that session's gateway and points
+Claude at it. The gateway ends with the session. Every terminal session, Claude desktop
+app session and background session starts its own.
 
-## Customize the launch
+`claude -p` and Agent SDK runs stay plain Claude, since scripts and tools run them far more
+often than they use a worker; set `MULTI_SERVE=1` to serve one.
 
-Setup accepts two optional flags. Both persist in Multi's install state, so
-re-running setup without them keeps your choices.
+### What the first session writes
 
-| Flag | Default | Effect |
-| --- | --- | --- |
-| `--command <name>` | `claude-multi` | Name of the launch command placed on PATH. `multi` is reserved. |
-| `--models <selection>` | Curated provider defaults | External rows in `/model` and their workers: `all` for the full connected catalog, `none`, comma-separated full IDs, or `+<ids>` to add models to the saved selection. Claude's own models always stay listed. |
+The first session writes two entries to Claude's user settings (`~/.claude/settings.json`,
+or the one under `CLAUDE_CONFIG_DIR`), and `/multi-core:uninstall` restores both:
+
+- `modelPicker`: the connected providers' `/model` rows. Each session refreshes them.
+- `env.NODE_EXTRA_CA_CERTS`: your own extra certificates (if any) plus one Multi makes for
+  this installation (valid 397 days, renewed in its last 30; its key stays in Multi's data
+  directory, readable only by you). Claude reads this once, when a session starts, so the
+  session that writes it runs through `ANTHROPIC_BASE_URL` with Remote Control off and a
+  one-line notice; every later session keeps Remote Control. It is written only for a
+  claude.ai login with no base URL or provider of your own.
+
+Releases before 0.5 installed a `claude-multi` command, a `multi` helper and a marked PATH
+block in your shell profile. The first session of this release removes them.
+
+## Choose the models
+
+`/multi-core:setup --models <selection>` chooses the external rows in `/model` and their
+workers: `all` for the full connected catalog, `none`, comma-separated full IDs, or
+`+<ids>` to add models to the saved selection. Claude's own models always stay listed. The
+selection persists; `/reload-plugins` or a new session shows it. Setting `MULTI_MODELS` in
+the environment overrides it for one session.
 
 ```text
-/multi-core:setup --command multiclaude --models multi/openai/gpt-6-astra,multi/zen/kimi-k3
+/multi-core:setup --models multi/openai/gpt-6.2-astra,multi/zen/kimi-k3
 ```
-
-Multi starts the real Claude Code binary with gateway, model, worker, and hook
-configuration. `--command` changes the wrapper name, not that configuration.
-Naming the command `claude` is allowed
-but shadows the plain command: every `claude` launch, including scripts, editors
-and agents that call `claude -p`, starts the gateway first. Nested runs inside a
-Multi session pass through to plain Claude. Setup prints a warning when you pick
-that name; re-run with `--command claude-multi` to restore the default. Setting
-`MULTI_MODELS` in the environment overrides the saved model selection for one
-launch. Model IDs are listed in each provider's documentation.
 
 By default the picker shows all six OpenAI models, three Cursor rows, five Zen
 models, and the models `agy` and `grok` advertise. To add one model to that, run
-`/multi-core:setup --models +multi/zen/glm-5.2`; `--cursor-models`, `--zen-models`,
-`--antigravity-models` and `--grok-models` print the IDs.
+`/multi-core:setup --models +multi/zen/glm-5.2`; `/multi-core:login --cursor-models`
+(or `--zen-models`, `--antigravity-models`, `--grok-models`) prints the IDs.
 
 Any agent type, built-in or your own, runs on one of these models when the Agent tool's
 `model` parameter names it, as a short id (`kimi-k3`) or the full `multi/zen/kimi-k3`
 id; the provider that owns the model runs the worker. A model absent from the selection
-is refused when a worker requests it; add it to `--models` and relaunch to make it
+is refused when a worker requests it; add it to `--models` and reload to make it
 selectable.
 
 ## Connect accounts
 
 | Provider | Command | Account or credential |
 | --- | --- | --- |
-| OpenAI | `/multi-openai:login` | Codex's official ChatGPT login |
-| Cursor | `/multi-cursor:login` | Official Cursor SDK browser login |
-| OpenCode Zen | `/multi-zen:connect` | OpenCode auth or an API key |
-| Antigravity | `/multi-antigravity:connect` | The official `agy` login and scoped hook |
-| Grok | `/multi-grok:login` | The official Grok Build account login |
+| OpenAI | `/multi-core:login openai` | Codex's official ChatGPT login |
+| Cursor | `/multi-core:login cursor` | Official Cursor SDK browser login |
+| OpenCode Zen | `opencode auth login` (choose OpenCode Zen) | A Zen API key in OpenCode's store, or `OPENCODE_API_KEY` |
+| Antigravity | `agy`'s own sign-in | The official `agy` login |
+| Grok | `grok login` | The official Grok Build account login |
 
-Run Zen key entry in a separate terminal. After connecting any provider, relaunch
-Claude so its models and workers are discovered. `multi status` reports installed
-and enabled providers; it does not authenticate accounts or run inference.
-
-## Claude desktop app
-
-Setup also prepares the Claude desktop app's Code tab, which runs no launcher: there
-Multi's mod starts the gateway with each new session, so `/model` rows and workers work
-as in `claude-multi`. Start a new desktop session after setup.
-
-Setup writes two entries to `~/.claude/settings.json`, and `multi uninstall` restores both:
-
-- `modelPicker`: the connected providers' `/model` rows. Plain `claude` in a terminal
-  lists them too; they answer only in a `claude-multi` or desktop session.
-- `env.NODE_EXTRA_CA_CERTS`: your own extra certificates (if any) plus one Multi makes
-  for this installation (valid 397 days, renewed by setup; its key stays in Multi's data
-  directory, readable only by you). It lets a desktop session reach the gateway as its
-  proxy and keep Remote Control. Without it the session uses `ANTHROPIC_BASE_URL`, with
-  Remote Control off and a one-line notice. Re-run setup if you change your own
-  `NODE_EXTRA_CA_CERTS`.
+Every login belongs to the provider; Multi reads it and finds `codex`, `agy` and `grok` on
+your `PATH`. Run Zen's and Grok's sign-in in your own terminal. A session names each
+enabled provider that brought no models, and the command to fix it, when it starts. After
+signing in, start a new session so the provider's models and workers are discovered.
 
 ## Update
 
-Use Claude's normal marketplace and plugin update commands. Re-running
-`/multi-core:setup` refreshes the startup files and wrappers.
+Use Claude's normal marketplace and plugin update commands, then `/reload-plugins`.
 
 ## Uninstall
 
-Run `multi uninstall` before removing the plugins. It removes Multi's marked PATH
-block and known wrappers, and restores the `modelPicker` and `env.NODE_EXTRA_CA_CERTS`
-entries setup wrote in Claude's user settings, while retaining provider logins. Open a new terminal,
-then remove the provider and core plugins through `/plugin` if desired.
+Run `/multi-core:uninstall` before removing the plugins. It restores the `modelPicker`
+and `env.NODE_EXTRA_CA_CERTS` entries in Claude's user settings, deletes Multi's
+certificate and state, removes Antigravity's hook, and keeps provider logins. Then remove
+the provider and core plugins through `/plugin` and start a new session.
 
 ## For agents
 
-1. Check Node, Claude Code, the shell, the platform, and the requested providers.
-2. Install the selected plugins at user scope through Claude's plugin manager.
-3. Ask two optional questions, offering the defaults: what to name the launch
-   command (default `claude-multi`; explain that `claude` would shadow the plain
-   command), and which
-   external models to show in `/model` (curated defaults; full IDs are in the provider
-   docs). Run `/multi-core:setup` with `--command` and `--models` as chosen and
-   explain the marked PATH change.
+1. Check Node, Claude Code, the platform, and the requested providers.
+2. Install the selected plugins at user scope through Claude's plugin manager, then
+   `/reload-plugins`.
+3. Ask which external models to show in `/model` (curated defaults; full IDs are in the
+   provider docs) and run `/multi-core:setup --models` if the human wants a change.
 4. Hand browser sign-in to the human. Have the human enter Zen keys in a separate
    terminal. Never accept credentials in chat or an agent tool session.
-5. Run `multi status`. Ask the human to open a new terminal, launch the chosen
-   command, and check `/model`.
+5. Ask the human to check `/model`, and to start a new session once for Remote Control.
 
 ## Run from a checkout
 
 ```sh
 npm install
-node plugins/multi-core/src/launcher.ts
-MULTI_ANTIGRAVITY=1 node plugins/multi-core/src/launcher.ts
-node plugins/multi-core/src/launcher.ts --antigravity-setup
+claude --plugin-dir /path/to/checkout
 ```
 
-The launcher loads the checkout's `multi-core` plugin itself when the plugins
-are not installed, so the Claude Mods hooks work immediately from a checkout.
-You can still install the plugins from the checkout with `/plugin marketplace add
-/path/to/checkout` followed by the plugin installs above. Antigravity is enabled
-by installing `multi-antigravity`. From a checkout, set `MULTI_ANTIGRAVITY=1` to
-show its models and workers. The launcher installs and repairs its scoped permission
-hook itself; `--antigravity-setup` does the same by hand.
-
-Whole-session `--bg`, `--background`, `attach`, and `respawn` are currently
-unsupported: the gateway and generated settings belong to the launcher process.
-Use `--resume <session-id>` for a fresh launch. Ordinary background subagent tasks
-within an attached session remain supported.
+`--plugin-dir` loads the checkout's `multi-core` plugin and its mod, which starts the
+gateway. With no provider plugins installed, every provider whose login is present
+connects except Antigravity, whose permission hook is global to the machine: set
+`MULTI_ANTIGRAVITY=1` to include it, or `MULTI_ENABLED_PROVIDERS=openai,zen` to choose.
+You can also install the plugins from the checkout with `/plugin marketplace add
+/path/to/checkout` followed by the plugin installs above.

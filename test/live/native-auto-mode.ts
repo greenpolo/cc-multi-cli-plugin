@@ -2,14 +2,14 @@
 // Claude's own classifier judges Claude's actions. Multi adds no reviewer: an OpenAI
 // action in Auto runs without any extra model call, so both canaries run there.
 import assert from 'node:assert/strict';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { terminateProcessTree } from '../../plugins/multi-core/src/gateway/util/process-tree.ts';
 import { MODELS } from '../../plugins/multi-openai/src/models.ts';
 import { isolatedEnvironment } from './environment.ts';
+import { multiSpawn } from './session.ts';
 
 const args = process.argv.slice(2);
 if (args.includes('--help')) {
@@ -42,9 +42,6 @@ const cases = names.length
       ]),
     ];
 const artifacts = await mkdtemp(path.join(os.tmpdir(), 'native-auto-mode-'));
-const launcher = fileURLToPath(
-  new URL('../../plugins/multi-core/src/launcher.ts', import.meta.url),
-);
 const report: { claude: string; node: string; passed: boolean; cases: Record<string, unknown>[] } =
   {
     claude: spawnSync('claude', ['--version'], { encoding: 'utf8' }).stdout.trim(),
@@ -88,7 +85,6 @@ try {
       : task;
     const debugFile = path.join(cwd, 'debug.log');
     const cliArgs = [
-      '--',
       '-p',
       prompt,
       '--model',
@@ -114,7 +110,7 @@ try {
     if (!item.worker && item.name !== 'sonnet') {
       cliArgs.push('--effort', 'medium');
     }
-    const child = spawn(process.execPath, [launcher, ...cliArgs], {
+    const child = multiSpawn(cliArgs, {
       cwd,
       detached: process.platform !== 'win32',
       env: isolatedEnvironment({

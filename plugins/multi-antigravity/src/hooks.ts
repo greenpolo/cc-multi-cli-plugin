@@ -35,6 +35,16 @@ function antigravityHookFile(options: AntigravityPathOptions = {}): string {
   return join(antigravityConfigDirectory(options), 'hooks.json');
 }
 
+/**
+ * agy's own artifact folder, `~/.gemini/antigravity-cli/brain`: each conversation keeps its
+ * implementation plan there (`<conversation>/implementation_plan.md`).
+ */
+export function antigravityBrainDirectory(options: AntigravityPathOptions = {}): string {
+  const join =
+    (options.platform ?? process.platform) === 'win32' ? path.win32.join : path.posix.join;
+  return join(configRoot(options), 'antigravity-cli', 'brain');
+}
+
 export function antigravitySettingsFile(options: AntigravityPathOptions = {}): string {
   const join =
     (options.platform ?? process.platform) === 'win32' ? path.win32.join : path.posix.join;
@@ -42,14 +52,15 @@ export function antigravitySettingsFile(options: AntigravityPathOptions = {}): s
 }
 
 /**
- * The hook is global to every agy run on this machine. On POSIX hosts agy runs
+ * The hooks are global to every agy run on this machine. On POSIX hosts agy runs
  * the command through a shell, so a cheap parameter-expansion guard skips the
- * Node start-up unless a gateway policy is present. Windows shells cannot be
+ * Node start-up unless a gateway policy (or inbox) is present. Windows shells cannot be
  * assumed, so the hook invokes Node directly and the hook itself stays neutral
  * without a policy.
  */
 function antigravityHookDefinition(platform: NodeJS.Platform = process.platform) {
   const command = hookCommand(new URL('./permission-hook.ts', import.meta.url), platform);
+  const inbox = hookCommand(new URL('./inbox-hook.ts', import.meta.url), platform);
   return {
     PreToolUse: [
       {
@@ -60,10 +71,23 @@ function antigravityHookDefinition(platform: NodeJS.Platform = process.platform)
             command:
               platform === 'win32'
                 ? command
-                : `if [ "\${MULTI_ANTIGRAVITY_DENY+x}" = x ]; then ${command}; fi`,
+                : `if [ -n "\${MULTI_ANTIGRAVITY_POLICY+x}\${MULTI_ANTIGRAVITY_DENY+x}" ]; then ${command}; fi`,
             timeout: 10,
           },
         ],
+      },
+    ],
+    // Before each model call: what the main agent sent the running turn (`inbox-hook.ts`).
+    // Unlike the tool events, agy takes this event's handlers as a flat list; a grouped
+    // entry fails the whole file, the permission hook with it (agy 1.5.23).
+    PreInvocation: [
+      {
+        type: 'command',
+        command:
+          platform === 'win32'
+            ? inbox
+            : `if [ -n "\${MULTI_ANTIGRAVITY_INBOX+x}" ]; then ${inbox}; fi`,
+        timeout: 10,
       },
     ],
   };

@@ -8,11 +8,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { antigravityAgentsDirectory } from '../../plugins/multi-antigravity/src/agents.ts';
-import {
-  type AntigravityRunOptions,
-  type AntigravityStreamEvent,
-  runAntigravity,
-} from '../../plugins/multi-antigravity/src/cli.ts';
+import type { AntigravityStreamEvent } from '../../plugins/multi-antigravity/src/cli.ts';
 import { AntigravityHarness } from '../../plugins/multi-antigravity/src/harness.ts';
 import { ensureAntigravityHooks } from '../../plugins/multi-antigravity/src/hooks.ts';
 import {
@@ -20,6 +16,7 @@ import {
   discoverAntigravityModels,
 } from '../../plugins/multi-antigravity/src/models.ts';
 import { antigravityPermissionPolicy } from '../../plugins/multi-antigravity/src/permissions.ts';
+import type { AntigravityProcessSpec } from '../../plugins/multi-antigravity/src/stream.ts';
 import { loadWorkerPermissions } from '../../plugins/multi-core/src/gateway/providers/agent-definitions.ts';
 import {
   type PermissionContext,
@@ -33,7 +30,7 @@ import type {
 const args = process.argv.slice(2);
 if (args.includes('--help')) {
   console.log(
-    'Usage: node test/live/native-antigravity-agent.ts [--model MODEL]\nThree bounded Gemini turns on the low variant of the Antigravity worker default. Requires agy native login and --antigravity-setup.',
+    'Usage: node test/live/native-antigravity-agent.ts [--model MODEL]\nThree bounded Gemini turns on the low variant of the Antigravity worker default. Requires agy native login.',
   );
   process.exit(0);
 }
@@ -84,9 +81,7 @@ await writeFile(
 );
 
 // Resolve the worker's context exactly as the gateway does for an Agent call of this type.
-const modes = new PermissionModes((dir) =>
-  loadWorkerPermissions(dir, {}, [], { permissions: {}, multiCoreEnabled: false }),
-);
+const modes = new PermissionModes((dir) => loadWorkerPermissions(dir, {}, [], { permissions: {} }));
 await modes.ready(cwd);
 const session = randomUUID();
 modes.recordSession(session, { permissionMode: 'bypassPermissions', cwd });
@@ -99,27 +94,22 @@ const plainContext: PermissionContext = { permissionMode: 'bypassPermissions', c
 const inits: { agent?: unknown; conversation: string; tools?: string[] }[] = [];
 const agentFlags: (string | undefined)[] = [];
 const turns: Record<string, unknown>[] = [];
-const run = (options: AntigravityRunOptions) => {
-  agentFlags.push(options.agent);
-  const onEvent = options.onEvent;
-  return runAntigravity({
-    ...options,
-    onEvent: (event: AntigravityStreamEvent) => {
-      if (event.event === 'init') {
-        inits.push({
-          agent: event.init.agent,
-          conversation: event.conversation_id,
-          tools: event.init.tools,
-        });
-      }
-      onEvent?.(event);
-    },
-  });
+const observeTurn = (spec: AntigravityProcessSpec) => {
+  agentFlags.push(spec.agent);
+  return (event: AntigravityStreamEvent) => {
+    if (event.event === 'init') {
+      inits.push({
+        agent: event.init.agent,
+        conversation: event.conversation_id,
+        tools: event.init.tools,
+      });
+    }
+  };
 };
 const harness = new AntigravityHarness(models, {
   cwd,
   stateDirectory,
-  run,
+  observeTurn,
   checkPermissions: async (runCwd, context) => {
     await ensureAntigravityHooks();
     return antigravityPermissionPolicy({ ...context, cwd: runCwd });

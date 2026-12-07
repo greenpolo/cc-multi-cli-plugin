@@ -4,6 +4,131 @@ Entries record changes when they were made, including superseded decisions.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 [README.md](README.md) for current capabilities.
 
+## 0.5.0 — 2026-12-07
+
+Multi runs from plain claude; Gemini as main agent with native plan, compaction, streaming and Claude subagents
+
+- **No more false "Outer history changed" notice on a CLI model.** After each turn
+  Claude Code quietly asks the model to suggest your next prompt (the grey suggestion
+  in the input box), and it can ask for short summaries. Multi ran these inside the
+  CLI's own conversation as if you had typed them: each spent quota, left a stray turn
+  in the CLI's record, and made the next real turn warn that the history had changed.
+  They now get an empty answer without reaching the CLI, so Claude Code shows no
+  suggestion on a Cursor, Antigravity or Grok model.
+
+- **`/quota` shows the quota of the model you are using.** With a Gemini model as the
+  main agent, `/quota` answers as agy's own `/quota` does: Gemini and Claude/GPT quota
+  groups, the percent left in each window, reset times in local time, and AI credits.
+  On a Claude model it lists every signed-in provider's quota. It replaces the
+  `/multi-usage` pane, which is gone; `MULTI_RECEIPTS_FILE` still saves receipts.
+  Claude Code's own `/usage` cannot take provider rows (a mod cannot hook inside it).
+
+- **A main agent can steer a running Gemini worker.** SendMessage to a background
+  worker on an Antigravity model now reaches it mid-run, as it reaches a Claude subagent:
+  Gemini reads it before its next model call, through a second Multi hook entry in agy's
+  global hooks (`PreInvocation`). Before, the message was dropped. A native run's steps
+  also end when the run goes quiet after an action, so Claude Code takes each tool round
+  as it happens. Cursor and Grok workers do not take mid-run messages yet.
+- **A Gemini main agent works with Claude subagents through agy's own subagent tools.**
+  With an Antigravity model in `/model`, each Claude Code agent type is also an agy
+  subagent type, `claude-<type>`. Gemini starts one with `invoke_subagent` and Claude Code
+  runs a real Claude subagent in the background for it (its row, transcript and
+  permissions; agy's tier picks the model: `pro` Opus, `flash` or none Sonnet,
+  `flash_lite` Haiku). agy's own idle notice brings the answer back, `send_message`
+  reaches it mid-run as SendMessage, and `manage_subagents` kill stops it (TaskStop).
+  While Gemini waits only on Claude subagents, the turn ends in Claude Code as a Claude
+  main agent's does, and Claude Code's notification wakes it. For these runs Multi is agy's
+  HTTPS proxy, as it is Claude Code's: agy stays signed in to Google, its own requests pass
+  through untouched, and only the stand-ins' model calls are answered locally. This
+  replaces the MCP tool bridge from earlier in this release: the `claude_code` entry in
+  `~/.gemini/config/mcp_config.json` is removed, and the stand-in agents are written to
+  `~/.gemini/config/agents/claude-*`.
+- **Antigravity stays open between turns.** Each conversation (the `/model` session or a
+  Gemini worker) now keeps one `agy` running in its streaming input mode instead of
+  starting `agy -p` for every turn, so agy's own slash commands, such as `/plan`, work on
+  any turn.
+  It restarts on the same conversation only when the model, effort, custom agent or
+  folder changes, after Esc or a failure, and after 10 idle minutes; it closes with the
+  session. Permission mode changes, Plan included, need no restart: the agy hook reads
+  each turn's rules from a file the gateway rewrites. Plan turns use agy's `/plan`
+  command instead of `--mode plan`. A turn agy reports as failed also restarts it, and its
+  tokens are no longer charged to the next turn. The Agent tool bridge follows each turn
+  through a file too, so the relay agy started once serves every run.
+- **Plan mode with Gemini, the native way on both sides.** In Plan, Gemini plans with
+  agy's own `/plan` and writes its implementation plan, and you approve it in Claude's own
+  plan menu (Ctrl+G edits it): approving switches the mode and Gemini builds from its
+  plan; "keep planning" sends your feedback back to it. Before, agy could not save its
+  plan in Plan and Claude's menu never appeared.
+- **`/compact` compacts Gemini too.** When you type `/compact`, after Claude's summary agy
+  runs its own `/compact` (with your instructions) on the conversation, so Gemini's context
+  shrinks as Claude's does. Claude's automatic compaction does not: it fires on Claude's
+  timing, when Gemini's prompt cache may be cold. Before, only Claude's history was
+  summarized.
+- **No launcher.** Every Claude Code session, in the terminal, the desktop app or the
+  background, starts its own gateway when it starts (or when `/reload-plugins` loads the
+  plugin), as desktop sessions already did, and the gateway ends with the session. There
+  is no setup step, launch command, PATH block or `multi` helper; the first session
+  removes the ones an earlier release installed. `claude -p` and Agent SDK runs stay plain
+  Claude unless `MULTI_SERVE=1` is set. A session with
+  `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` runs as plain Claude and says why.
+  - **Remote Control from the second session.** Claude reads the certificate that lets
+    Multi keep Remote Control only when a session starts. The first session names it in
+    Claude's user settings (`env.NODE_EXTRA_CA_CERTS`) and runs without Remote Control,
+    saying so; every later session has it. A renewal keeps the old certificate trusted
+    until it expires, so sessions that started before it keep working.
+  - **Changed for existing setups:** sign in with `/multi-core:login <provider>` (the
+    per-provider `login` and `connect` skills and `multi login` are gone), choose models
+    with `/multi-core:setup --models`, and run `/multi-core:uninstall` before removing the
+    plugins (it now also removes the agy hook and the old launcher). `/multi-core:status`
+    is gone; `/multi-usage` shows each provider. Which providers connect follows the
+    enabled `multi-<name>` plugins, Antigravity included. Claude Code 2.1.287 or newer is
+    required. A session must be signed in to Claude (claude.ai or an API key).
+- **Sign in with each tool's own login.** `/multi-core:login` covers only OpenAI (Codex's
+  login, saved where Multi reads it) and Cursor (the Cursor SDK's browser sign-in). Grok
+  uses `grok login`, Antigravity `agy`'s own sign-in, and Zen `opencode auth login` or
+  `OPENCODE_API_KEY`; Multi's own Zen key prompt and Antigravity "login" (which only
+  installed the hook every session already installs) are gone.
+- **A session names a provider that brought no models.** When an enabled provider is
+  signed out or its CLI is missing, the session's start says which and the command that
+  fixes it, instead of writing it only to a debug log.
+- **Gemini rows are back in `/model`, and the picker lists only current models.**
+  Claude Code 2.1.334 hides a custom row whose ID carries `[1m]`, which hid every
+  Gemini row; Antigravity rows now use the 200K default and show again. By default
+  Antigravity lists one row per model (Gemini 4 Neon, Carbon, Hydrogen, Claude Opus 5.5,
+  Sonnet 5.5); Orchestrator presets come with `/multi-core:setup all`. There is no
+  separate xhigh row: Claude's xhigh or max effort runs agy's xhigh variant. OpenAI drops the older
+  `gpt-6.1-sol` and `gpt-6-astra`.
+  `MULTI_DISABLE_1M_CONTEXT` is gone.
+- **Fixed: a plugin reload left Multi half-working.** After `/reload-plugins`, the new
+  gateway sent its traffic through the old, stopped one, and never received the
+  session's permission mode, so native runs used defaults. The mod now restores the
+  session's own settings before starting a gateway, and posts the permission mode again.
+- **Fixed: a `claude` started inside a session used that session's gateway.** A nested
+  `claude` inherited the gateway's variables, took the parent's gateway for its own, and
+  could stop it when it ended. The gateway a session started is now recorded outside the
+  environment, a nested session starts from the user's own settings, and every Bash
+  command gets the user's own proxy, base URL and headers back with either transport.
+- **The gateway honors your proxy.** It starts with Node's `--use-env-proxy`, so
+  `HTTPS_PROXY` applies to its own outbound calls without a wrapper.
+- **A missing model no longer turns Multi off.** A saved `/model` selection naming a
+  model no connected provider offers today leaves that row out and says so in the debug
+  log.
+- **Live checks.** `test:live:front-door` became `test:live:session` (a plain `claude`
+  session), and `test:live:desktop` runs the same check in a desktop session.
+  `test:live:install` checks the gateway's first run and uninstall.
+- **Other CLIs stream as they work.** An Antigravity, Cursor or Grok run now looks in
+  Claude Code like a Claude turn: text streams as the CLI writes it, each action's row
+  appears as it finishes, and the text the CLI writes between actions arrives then,
+  instead of in one block when the run ends. Multi serves the run as one Claude Code
+  reply per step, ending each after its action rows, and the next request continues
+  the same run, so the turn's last message is the CLI's own final answer (what a
+  worker hands its parent). Esc stops the run during a step or between steps. Only the
+  last step reports token usage, so a run is counted once and never starts a
+  compaction midway. A reply saved before this change still replays.
+- **Voice dictation works.** Claude Code's voice mode streams speech over a WebSocket
+  to Anthropic, which the gateway answered with 404 ("WebSocket upgrade rejected with
+  HTTP 404"). The front door now relays that connection to Anthropic untouched.
+
 ## 0.4.5 — 2026-11-30
 
 Agent types are Claude Code's own: any of them runs on any provider's model, and Antigravity follows custom agent files. Core's gateway is sorted into folders by job.

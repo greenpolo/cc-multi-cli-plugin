@@ -3,6 +3,8 @@ import type { Server } from 'node:http';
 import http from 'node:http';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { promptBesideNotices, requestNotices, type TaskNotice } from '../claude-tools/notices.ts';
+import { agentTypes, HARNESS_TOOLS, newToolCallId } from '../claude-tools/offer.ts';
 import type { PreparedRequest } from '../direct/request.ts';
 import { UpstreamFailure } from '../direct/request.ts';
 import { forAnthropic } from '../direct/responses.ts';
@@ -14,14 +16,18 @@ import {
   withHandback,
 } from '../harness/handback.ts';
 import type { NativeHarness } from '../harness/native-harness.ts';
+import { harnessHistoryHash } from '../harness/notices.ts';
+import {
+  emitPlanApproval,
+  planApprovalOffered,
+  withPlanApproval,
+} from '../harness/plan-approval.ts';
 import type { NativeObservation } from '../harness/progress.ts';
 import { ModBridge } from '../mod/bridge.ts';
 import {
   DisplayRows,
   FollowUpUnavailable,
-  followUpFallback,
-  isDisplayTool,
-  recordedFollowUp,
+  recordedRest,
   unavailableFollowUp,
 } from '../mod/display-rows.ts';
 import { ModSessionKeys } from '../mod/keys.ts';
@@ -36,6 +42,7 @@ import {
   providerManifest,
   providerOf,
 } from '../providers/provider.ts';
+import { nativeSpelling } from '../providers/spelling.ts';
 import {
   stripWorkerJson,
   stripWorkerModel,
@@ -43,6 +50,7 @@ import {
   WorkerModels,
 } from '../providers/worker-models.ts';
 import type { GatewayFetch } from '../util/fetch.ts';
+import { isRecord } from '../util/record.ts';
 import {
   anthropicHeaders,
   DEFAULT_ANTHROPIC_URL,
@@ -52,19 +60,21 @@ import {
 } from './anthropic.ts';
 import { viaFrontDoor } from './front-door.ts';
 import type {
+  ContentBlock,
   MessagesRequest,
   MessagesResponse,
+  RequestMessage,
   ServedReply,
   StopReason,
   TerminalEmit,
 } from './messages.ts';
+import { ProviderDoors } from './provider-door.ts';
 import {
   displayRowsRemoved,
   emitTerminal,
   explainUpstreamFailure,
   failResponse,
   failureMessage,
-  finishHarnessDelivery,
   ReplyKeepAlive,
   sendResult,
 } from './reply.ts';
@@ -78,6 +88,7 @@ import {
   carriesGatewayToken,
   externalModel,
   header,
+  isClaudeSideRequest,
   type ProviderRequest,
   providerSignal,
   readRequest,
@@ -88,6 +99,7 @@ import {
   unavailable,
   validateHarness,
 } from './request.ts';
+import { type StepRun, StepRuns } from './steps.ts';
 import { verdictsFor } from './verdicts.ts';
 
 /** What the gateway reports to `onEvent`; routing only, never credentials or bodies. */
@@ -123,6 +135,8 @@ export interface GatewayOptions {
   jsonKeepAliveMs?: number;
   /** Where Claude's own traffic goes: Anthropic by default, or the caller's own base URL. */
   anthropicBaseUrl?: string;
+  /** The environment whose proxy settings the provider door's tunnels honor. */
+  doorEnv?: NodeJS.ProcessEnv;
   enabledProviders?: readonly string[];
   fetchImpl?: GatewayFetch;
   onEvent?: (event: GatewayEvent) => void;
@@ -131,7 +145,7 @@ export interface GatewayOptions {
   providers?: Readonly<Record<string, GatewayProvider>>;
   /** Reasoning-signature prefixes providers write; they mean nothing to Anthropic and are stripped. */
   signaturePrefixes?: readonly string[];
-  /** No Anthropic credentials: block Anthropic passthrough. */
+  /** Block Anthropic passthrough (live checks that must never reach Claude). */
   blockAnthropic?: boolean;
   permissionModes?: PermissionModes;
   modBridge?: ModBridge;
@@ -144,7 +158,7 @@ export interface GatewayOptions {
 /** What the gateway uses of a connected provider. */
 type GatewayProvider = Pick<
   ConnectedProvider,
-  'harness' | 'displayTools' | 'prepare' | 'usage' | 'billed'
+  'harness' | 'displayTools' | 'claudeTools' | 'prepare' | 'usage' | 'billed' | 'door'
 > & { harness?: NativeHarness };
 
 export function createNativeGateway({
@@ -164,6 +178,7 @@ export function createNativeGateway({
   receipts = new ReceiptLedger(),
   usageDashboard,
   onStop,
+  doorEnv,
 }: GatewayOptions): Server {
   const dashboard =
     usageDashboard ??
@@ -187,6 +202,14 @@ export function createNativeGateway({
   const anthropicUrl = (url: URL) => anthropicOrigin + url.pathname + url.search;
   const modKeys = new ModSessionKeys();
   const workerModels = new WorkerModels();
+  const steps = new StepRuns();
+  // The provider door: Multi as the HTTPS proxy of a CLI it starts (provider-door.ts).
+  const doors = new ProviderDoors(doorEnv ?? process.env);
+  for (const [name, provider] of Object.entries(providers)) {
+    if (provider.door) {
+      doors.register(name, provider.door);
+    }
+  }
   const fallbackSession = randomUUID();
   const harnessFor = (provider: string | undefined) =>
     provider !== undefined && isHarnessProvider(provider)
@@ -231,7 +254,7 @@ export function createNativeGateway({
     return error;
   }
   async function handleHarness(exchange: ProviderRequest, provider: string) {
-    const { res, body, url, signal, agentId, emit, identity } = exchange;
+    const { res, body, url, agentId, identity } = exchange;
     const bridge = harnessFor(provider);
     if (!bridge) {
       throw refuseHarness(exchange, provider, new BadRequest(unavailable(provider)));
@@ -250,69 +273,167 @@ export function createNativeGateway({
       });
       return res.end(JSON.stringify({ input_tokens: inputTokens }));
     }
-    exchange.startStream();
-    // Each finished native action becomes a display row in this reply, so it
+    if (isClaudeSideRequest(exchange.req, body)) {
+      return answerSideRequest(exchange);
+    }
+    const deliverHandback = handbackOffered(exchange.parsed as MessagesRequest);
+    // A retry that differs only by a fresh system reminder is the same request.
+    const request = `${nativeSpelling(body.model)}\0${harnessHistoryHash(body.messages, { stripReminders: true })}`;
+    const held = steps.current(scope);
+    const step = held?.provider === provider ? heldStep(exchange, held, request) : undefined;
+    if (held && step !== undefined) {
+      return serveStep(exchange, held, step, deliverHandback);
+    }
+    const run = steps.start(scope, provider, request);
+    const offer = offerTools(exchange, provider, run);
+    // Each finished native action becomes a display row in the run's reply, so it
     // anchors in this session's (or this worker's) own transcript.
-    const run = modBridge.begin(scope, body.model ?? provider);
+    const lifecycle = modBridge.begin(scope, body.model ?? provider);
     const observe = (observation: NativeObservation) => {
       if (observation.type === 'toolset') {
         displayRows.announce(observation.tools);
         return undefined;
       }
-      modBridge.observe(scope, run, observation);
+      modBridge.observe(scope, lifecycle, observation);
       return observation.type === 'completed'
         ? displayRows.issue(scope, observation.row)
         : undefined;
     };
-    const deliverHandback = handbackOffered(exchange.parsed as MessagesRequest);
-    const nativeResult = await bridge
-      .handle(
-        body,
-        scope,
-        signal,
-        body.stream ? emit : undefined,
-        exchange.permissionContext,
-        observe,
-      )
-      .catch((error: unknown) => {
-        modBridge.complete(scope, signal.aborted ? 'cancelled' : 'failed', run, reason(error));
-        // A failed compaction turn must not leave its scope tool-free.
-        permissionModes?.finishModCompaction(
-          identity.session,
-          agentId,
-          exchange.permissionContext?.compaction,
-        );
-        throw error;
-      });
-    const result = finishHarnessDelivery(nativeResult, deliverHandback, body, emit);
-    permissionModes?.finishModCompaction(
-      identity.session,
-      agentId,
-      exchange.permissionContext?.compaction,
-    );
-    if (result.multi_followup !== undefined) {
-      displayRows.rememberFollowUp(
-        { scope, provider },
-        {
-          id: result.id,
-          rows: result.content.flatMap((block) =>
-            block.type === 'tool_use' && isDisplayTool(block.name) ? [block.id] : [],
-          ),
-          text: result.multi_followup,
-          usage: result.usage,
-        },
+    // A failed compaction turn must not leave its scope tool-free.
+    const finishCompaction = () =>
+      permissionModes?.finishModCompaction(
+        identity.session,
+        agentId,
+        exchange.permissionContext?.compaction,
       );
-    }
-    onEvent(
-      completionEvent(exchange, result, provider, providerManifest(provider)?.endpoint ?? provider),
+    run.track(
+      bridge
+        .handle(
+          body,
+          scope,
+          run.signal,
+          run.emit,
+          exchange.permissionContext,
+          observe,
+          offer,
+          run.mailbox,
+          doors.access(provider),
+        )
+        .then(
+          (result) => {
+            finishCompaction();
+            onEvent(
+              completionEvent(
+                exchange,
+                result,
+                provider,
+                providerManifest(provider)?.endpoint ?? provider,
+              ),
+            );
+            modBridge.complete(scope, 'completed', lifecycle);
+            return result;
+          },
+          (error: unknown) => {
+            modBridge.complete(
+              scope,
+              run.signal.aborted ? 'cancelled' : 'failed',
+              lifecycle,
+              reason(error),
+            );
+            finishCompaction();
+            throw error;
+          },
+        ),
     );
-    await serveReply(exchange, result);
-    modBridge.complete(scope, 'completed', run);
+    await serveStep(exchange, run, 0, deliverHandback);
   }
   /**
-   * The engine ran a reply's display rows and asks for the turn's next message.
-   * That message is the text the reply deferred; no provider is called, so the
-   * rows' results never reach a model.
+   * The Claude Code tools a native run's harness may call (`HARNESS_TOOLS`), when Claude
+   * Code sent its Agent tool with the request. A call becomes a real tool use in the run's
+   * reply, which Claude Code runs; the gateway runs nothing itself. A worker or a
+   * compaction turn is sent no Agent tool, so it is offered none.
+   */
+  function offerTools(exchange: ProviderRequest, provider: string, run: StepRun) {
+    const { tools } = exchange.body;
+    const agent =
+      Array.isArray(tools) && tools.some((tool) => isRecord(tool) && tool.name === 'Agent');
+    if (!(providers[provider]?.claudeTools && agent) || exchange.permissionContext?.compaction) {
+      return undefined;
+    }
+    const remember = workerModels.remember(exchange.identity.session);
+    return {
+      call: (name: string, input: Record<string, unknown>) => {
+        if (!HARNESS_TOOLS.includes(name)) {
+          return Promise.reject(new Error(`Claude Code offers no tool named ${name} here.`));
+        }
+        const block = { type: 'tool_use' as const, id: newToolCallId(), name, input: { ...input } };
+        // An Agent call naming a provider's model routes as one from any other model does.
+        stripWorkerModel(block, remember);
+        return run.call(block);
+      },
+      agentTypes: agentTypes(exchange.body),
+    };
+  }
+
+  /**
+   * One step of a native run on one request: streamed as the run writes it, and
+   * finished with the step's reply. A worker's last step hands its text back.
+   */
+  async function serveStep(
+    exchange: ProviderRequest,
+    run: StepRun,
+    index: number,
+    deliverHandback: boolean,
+  ) {
+    const { body, emit, signal } = exchange;
+    exchange.startStream();
+    await run.attach(index, {
+      ...(body.stream ? { emit } : {}),
+      signal,
+      model: body.model ?? run.provider,
+      deliver: async (reply, final) => {
+        const result = final ? await closingReply(reply, body, deliverHandback) : reply;
+        if (result !== reply && body.stream) {
+          emitHandback(emit, result);
+          emitPlanApproval(emit, result);
+        }
+        await serveReply(exchange, result);
+      },
+    });
+  }
+  /** A request that continues a live run: the run's next step, with what it carried. */
+  async function continueRun(
+    exchange: ProviderRequest,
+    live: { run: StepRun; step: number },
+    provider: string,
+    deliverHandback: boolean,
+  ) {
+    // What Claude Code answered the tools the run called goes back to the waiting run.
+    live.run.answer(exchange.toolAnswers);
+    // Notices of background agents the run started, delivered at this tool round.
+    for (const notice of requestNotices(exchange.body)) {
+      if (!live.run.mailbox.notify(notice)) {
+        live.run.post(otherNotice(notice));
+      }
+    }
+    // What the main agent sent the run while it worked goes to the running CLI.
+    const late = (exchange.runMessages ?? []).filter((text) => !live.run.post(text));
+    if (late.length && live.run.mailbox.supported) {
+      // The run's outcome was fixed before they arrived: once it ends, they reach the
+      // CLI as a turn of their own, as Claude Code resumes a finished agent.
+      await live.run.done;
+      // A run that failed reports its failure on this request instead.
+      if (live.run.succeeded) {
+        return handleHarness(withMessages(exchange, late), provider);
+      }
+    }
+    return serveStep(exchange, live.run, live.step, deliverHandback);
+  }
+  /**
+   * The engine ran a step's display rows and asks for the run's next step: the
+   * run streams on from there. No provider is called for it, so the rows' results
+   * never reach a model. After a gateway restart the run is gone; its record then
+   * answers with the rest of its text.
    */
   async function answerFollowUp(
     exchange: ProviderRequest,
@@ -321,12 +442,19 @@ export function createNativeGateway({
     deliverHandback: boolean,
   ) {
     const { body, emit } = exchange;
-    const followUp = await pendingFollowUp(exchange, ids, routeOf(external));
-    // An empty deferral is the reply's own choice; the turn's last message still says something.
-    const text = followUp.text || followUpFallback;
-    // The reply's context carries over, so the window's fill does not read as empty
-    // after a turn with rows; the reply already reported its output and its spend.
-    const context = followUp.usage;
+    const provider = routeOf(external);
+    const live = steps.continuation(harnessScope(exchange), provider, ids);
+    if (live) {
+      return continueRun(exchange, live, provider, deliverHandback);
+    }
+    const recorded = await harnessFor(provider)
+      ?.recordedResponse?.(harnessScope(exchange), followUpContext(exchange))
+      .catch(() => undefined);
+    const rest = recordedRest(recorded, ids);
+    if (!rest) {
+      throw new FollowUpUnavailable(unavailableFollowUp);
+    }
+    const { text } = rest;
     const plain: MessagesResponse = {
       id: `msg_${randomUUID()}`,
       type: 'message',
@@ -335,7 +463,7 @@ export function createNativeGateway({
       content: [{ type: 'text', text }],
       stop_reason: 'end_turn',
       stop_sequence: null,
-      usage: context ? { ...context, output_tokens: 0 } : { input_tokens: 0, output_tokens: 0 },
+      usage: rest.usage,
     };
     const result = deliverHandback ? withHandback(plain, text) : plain;
     if (body.stream) {
@@ -347,6 +475,29 @@ export function createNativeGateway({
       if (deliverHandback) {
         emitHandback(emit, result);
       }
+    }
+    await serveReply(exchange, result);
+  }
+  /**
+   * Claude Code's next-prompt suggestion or summary on a native model gets an empty
+   * answer, as when Claude has nothing to suggest: run in the native conversation it
+   * would become that conversation's next turn (and spend the CLI's quota), and the
+   * real next turn would then find its own last answer missing from the history.
+   */
+  async function answerSideRequest(exchange: ProviderRequest) {
+    const result: MessagesResponse = {
+      id: `msg_${randomUUID()}`,
+      type: 'message',
+      role: 'assistant',
+      model: exchange.body.model ?? '',
+      content: [],
+      stop_reason: 'end_turn',
+      stop_sequence: null,
+      usage: { input_tokens: 0, output_tokens: 0 },
+    };
+    if (exchange.body.stream) {
+      exchange.startStream();
+      exchange.emit('message_start', { message: { ...result, stop_reason: null } });
     }
     await serveReply(exchange, result);
   }
@@ -414,31 +565,6 @@ export function createNativeGateway({
       return;
     }
     await dispatch(exchange, external);
-  }
-  /**
-   * The deferred answer the rows' own reply holds, for the scope and provider that
-   * wrote them only: from this gateway, or after a restart or an eviction from the
-   * harness's durable record of that reply. Anything else is an explicit error.
-   */
-  async function pendingFollowUp(
-    exchange: ProviderRequest,
-    ids: readonly string[],
-    provider: string,
-  ) {
-    const scope = harnessScope(exchange);
-    const held = displayRows.followUp({ scope, provider }, ids);
-    if (held) {
-      return held;
-    }
-    const harness = harnessFor(provider);
-    const recorded = await harness
-      ?.recordedResponse?.(scope, followUpContext(exchange))
-      .catch(() => undefined);
-    const recovered = recordedFollowUp(recorded, ids);
-    if (!recovered) {
-      throw new FollowUpUnavailable(unavailableFollowUp);
-    }
-    return recovered;
   }
   /** The admitted context that locates a harness record; its default cwd without one. */
   function followUpContext({ identity, agentId, body }: ProviderRequest) {
@@ -678,6 +804,7 @@ export function createNativeGateway({
       path: url.pathname,
       permissionContext,
     });
+    leaveParkedRun(exchange, route);
     if (!external) {
       return handleAnthropic(exchange);
     }
@@ -685,6 +812,20 @@ export function createNativeGateway({
       return handleHarness(exchange, route);
     }
     return handleHosted(exchange, route);
+  }
+  /**
+   * A main-loop request of the scope on another model (`/model` switched away) replaces a
+   * run parked there, which would otherwise wait for the whole session. Claude Code's
+   * side requests send no Agent tool and leave it alone.
+   */
+  function leaveParkedRun(exchange: ProviderRequest, route: string) {
+    const held = steps.current(harnessScope(exchange));
+    const tools = exchange.body.tools;
+    const main =
+      Array.isArray(tools) && tools.some((tool) => isRecord(tool) && tool.name === 'Agent');
+    if (held?.parked && held.provider !== route && main) {
+      held.abort('Another model replaced the waiting native run');
+    }
   }
   function handleMod(
     req: http.IncomingMessage,
@@ -698,7 +839,11 @@ export function createNativeGateway({
     return handleModRoute(req, res, url, parsed, {
       bridge: modBridge,
       workerModels,
-      forgetSession: (session) => workerModels.forgetSession(session),
+      forgetSession: (session) => {
+        workerModels.forgetSession(session);
+        steps.forgetSession(session);
+      },
+      cancelRun: (scope) => steps.cancel(scope),
       permissionModes,
       receipts,
       billed,
@@ -731,7 +876,7 @@ export function createNativeGateway({
       res.destroy();
     }
   }
-  return http.createServer(async (req, res) => {
+  const server = http.createServer(async (req, res) => {
     const abort = new AbortController();
     res.on('close', () => {
       if (!res.writableEnded) {
@@ -763,10 +908,8 @@ export function createNativeGateway({
       if (url.pathname.startsWith('/multi/mod/')) {
         return handleMod(req, res, url, parsed);
       }
-      const { body, raw, followUp, deliverHandback, handbackKind } = displayRowsRemoved(
-        url,
-        request,
-      );
+      const { body, raw, followUp, answers, messages, deliverHandback, handbackKind } =
+        displayRowsRemoved(url, request);
       const external = externalModel(body.model);
       assertProviderEnabled(external, enabledProviders);
       assertStatelessRequest(parsed, external);
@@ -790,6 +933,8 @@ export function createNativeGateway({
         signal,
         abort,
         agentId,
+        toolAnswers: answers,
+        runMessages: messages,
         emit,
         startStream: () => replies.startStream(body.stream),
         keepAlive: () => replies.keepAlive(body.stream),
@@ -802,4 +947,103 @@ export function createNativeGateway({
       replies.stop();
     }
   });
+  doors.listen(server);
+  server.on('close', () => doors.close());
+  server.on('listening', () => {
+    const address = server.address();
+    if (address && typeof address === 'object') {
+      doors.bind(address.port);
+    }
+  });
+  return server;
+}
+
+/** The step of the scope's run that `request` takes up, when it takes one up. */
+function heldStep(exchange: ProviderRequest, held: StepRun, request: string): number | undefined {
+  const resumed = held.resumedAt(request);
+  if (resumed !== undefined) {
+    // Claude Code retried a request that resumed the run: the same step again.
+    return resumed;
+  }
+  if (held.parked && resumable(exchange, held)) {
+    // Claude Code woke the main agent with its background agents' notices.
+    return held.resume(request);
+  }
+  // Claude Code retried the request that started the run: its first step again.
+  return held.request === request ? 0 : undefined;
+}
+
+/**
+ * Whether a request resumes a parked run: Claude Code's wake with its background agents'
+ * notices, which go to the run. A person's prompt, or a wake none of whose notices the
+ * run waits on, replaces the run instead, as any new turn does.
+ */
+function resumable(exchange: ProviderRequest, run: StepRun): boolean {
+  if (promptBesideNotices(exchange.body)) {
+    run.abort('A new prompt replaced the waiting native run');
+    return false;
+  }
+  if (run.settled) {
+    // A run that ended while it waited: a failure is its reply; a finished run's notices
+    // start the next turn, as they would for a Claude main agent.
+    return !run.succeeded;
+  }
+  // Another background task's notice goes to the CLI as a message; the run waits on.
+  for (const notice of requestNotices(exchange.body)) {
+    if (!run.mailbox.notify(notice)) {
+      run.post(otherNotice(notice));
+    }
+  }
+  return true;
+}
+
+/** A notice for a background task the run did not start, as its CLI reads it. */
+function otherNotice(notice: TaskNotice): string {
+  return [
+    `Claude Code reports that its background task ${notice.taskId} ${notice.status}: ${notice.summary}`,
+    notice.result,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+/**
+ * A run's last reply: a worker's hands its text back; a run that ended in Plan with a
+ * plan asks for approval in Claude's own menu.
+ */
+async function closingReply(
+  reply: MessagesResponse,
+  body: MessagesRequest,
+  deliverHandback: boolean,
+): Promise<MessagesResponse> {
+  if (deliverHandback) {
+    return withHandback(reply, recordedReport(reply) ?? '');
+  }
+  return planApprovalOffered(body) ? await withPlanApproval(reply, body) : reply;
+}
+
+/**
+ * The request as a new turn that carries `texts`: messages a native run could no longer
+ * take mid-run, as the user turn Claude Code would resume a finished agent with.
+ */
+function withMessages(exchange: ProviderRequest, texts: readonly string[]): ProviderRequest {
+  const messages = exchange.body.messages ?? [];
+  const delivered: ContentBlock[] = texts.map((text) => ({ type: 'text', text }));
+  const last = messages.at(-1);
+  const next: RequestMessage[] =
+    last?.role === 'user'
+      ? [
+          ...messages.slice(0, -1),
+          {
+            ...last,
+            content: [
+              ...(typeof last.content === 'string'
+                ? [{ type: 'text', text: last.content }]
+                : last.content),
+              ...delivered,
+            ],
+          },
+        ]
+      : [...messages, { role: 'user', content: delivered }];
+  return { ...exchange, body: { ...exchange.body, messages: next } };
 }

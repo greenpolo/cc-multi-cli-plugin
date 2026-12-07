@@ -5,7 +5,7 @@
   "order": 30,
   "runs": "native Antigravity CLI",
   "endpoint": "agy",
-  "unavailable": "Antigravity is unavailable. Install and connect the multi-antigravity plugin.",
+  "signIn": "install agy and sign in to it",
   "usage": {
     "name": "Antigravity",
     "unavailable": [

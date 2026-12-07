@@ -125,10 +125,10 @@ export interface MessagesResponse {
     effort?: string;
   };
   /**
-   * The text a reply with display rows holds back for the message that follows
-   * them; the gateway answers the engine's next request with it.
+   * A native run that ended in Plan with a plan for the user to approve: the gateway
+   * delivers it through Claude Code's own `ExitPlanMode` (`harness/plan-approval.ts`).
    */
-  multi_followup?: string;
+  multi_plan?: string;
 }
 
 type BlockDelta =

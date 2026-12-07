@@ -36,6 +36,8 @@ export interface ModRouteContext {
   bridge: ModBridge;
   workerModels?: WorkerModels;
   forgetSession?: (session: string) => void;
+  /** Stops a native run its turn no longer continues (see server/steps.ts). */
+  cancelRun?: (scope: string) => void;
   permissionModes?: PermissionModes;
   receipts?: ReceiptLedger;
   billed?: { scope: string; read(session: string): Promise<unknown> };
@@ -43,7 +45,7 @@ export interface ModRouteContext {
   rows?: DisplayRows;
   /** The per-session keys; a detached session's key is dropped with the session. */
   keys?: ModSessionKeys;
-  /** Ends a gateway its mod started (serve.ts); a launcher's gateway ends with its Claude. */
+  /** Ends the gateway its mod started (serve.ts); a gateway started in-process has none. */
   stop?: () => void;
 }
 
@@ -56,11 +58,7 @@ export async function handleModRoute(
 ) {
   const { bridge, receipts, billed, dashboard, rows } = context;
   try {
-    if (
-      ['/multi/mod/usage', '/multi/mod/receipts', '/multi/mod/usage/complete'].includes(
-        url.pathname,
-      )
-    ) {
+    if (['/multi/mod/usage', '/multi/mod/usage/complete'].includes(url.pathname)) {
       if (!receipts) {
         throw new Error('Usage accounting is unavailable');
       }
@@ -142,7 +140,7 @@ async function handlePostRoute(
   switch (route) {
     case '/multi/mod/stop':
       if (!context.stop) {
-        throw new Error('This gateway ends with the Claude its launcher started');
+        throw new Error('This gateway was not started by a mod');
       }
       res.once('finish', context.stop);
       return reply(res, { accepted: true });
@@ -152,6 +150,9 @@ async function handlePostRoute(
       rows?.forgetSession(sessionId);
       permissionModes?.forgetSession(sessionId);
       keys?.forget(sessionId);
+      return reply(res, { accepted: true });
+    case '/multi/mod/run/cancel':
+      context.cancelRun?.(key);
       return reply(res, { accepted: true });
     case '/multi/mod/telemetry':
       bridge.observeStep(key, {
@@ -354,16 +355,27 @@ function compactRoute(
   if (route !== '/multi/mod/compact/authorize') {
     throw new Error('Unknown compaction route');
   }
-  // The summary turn runs without native tools. Multi prepares no summary of its own.
-  authorizeBoundary(modes, session, agent);
+  // The summary turn runs without native tools. Multi prepares no summary of its own. Only a
+  // compaction the user asked for also compacts the CLI's own context.
+  authorizeBoundary(modes, session, agent, userCompaction(value));
   return reply(res, { allow: true });
 }
 
-function authorizeBoundary(modes: PermissionModes, session: string, agent?: string) {
+function authorizeBoundary(
+  modes: PermissionModes,
+  session: string,
+  agent: string | undefined,
+  native: boolean,
+) {
   if (agent) {
     modes.resolve(session, agent);
-    modes.authorizeModCompaction(session, agent);
+    modes.authorizeModCompaction(session, agent, native);
     return;
   }
-  modes.authorizeRestoredModCompaction(session);
+  modes.authorizeRestoredModCompaction(session, native);
+}
+
+/** Whether the user asked for this compaction (`/compact`), not Claude's automatic one. */
+function userCompaction(value: Record<string, unknown>): boolean {
+  return value.trigger === 'manual';
 }

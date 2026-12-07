@@ -4,28 +4,22 @@ import { randomUUID } from 'node:crypto';
 import type http from 'node:http';
 import { type PreparedRequest, ProviderAuthError, UpstreamFailure } from '../direct/request.ts';
 import {
-  emitHandback,
   handbackOffered,
   handbackRequestKind,
-  recordedReport,
-  withHandback,
   withoutHarnessHandback,
 } from '../harness/handback.ts';
 import { nativeHarnessErrorStatus } from '../harness/native-harness.ts';
+import { withoutPlanApprovalCalls } from '../harness/plan-approval.ts';
 import {
   displayFollowUp,
   FollowUpRefused,
   FollowUpUnavailable,
+  rowMessages,
+  toolCallAnswers,
   withoutDisplayTools,
 } from '../mod/display-rows.ts';
 import { harnessProvider } from '../providers/provider.ts';
-import type {
-  Emit,
-  MessagesRequest,
-  MessagesResponse,
-  ServedReply,
-  TerminalEmit,
-} from './messages.ts';
+import type { MessagesRequest, MessagesResponse, ServedReply, TerminalEmit } from './messages.ts';
 import {
   BadRequest,
   externalModel,
@@ -102,10 +96,16 @@ export function displayRowsRemoved(
   const deliverHandback = Boolean(harness && handbackOffered(request.body));
   const handbackKind = harness ? handbackRequestKind(request.body) : undefined;
   const followUp = url.pathname === '/v1/messages' ? displayFollowUp(request.body) : undefined;
-  const withoutRows = withoutDisplayTools(request.body);
-  const body = harness ? withoutHarnessHandback(withoutRows) : withoutRows;
+  // What Claude Code answered the Claude Code tools a native run called, for that run.
+  const answers = followUp ? toolCallAnswers(request.body) : undefined;
+  // What a main agent sent the run while it worked, delivered with this tool round.
+  const messages = followUp && harness ? rowMessages(request.body) : [];
+  const withoutRows = withoutDisplayTools(request.body, { calls: Boolean(harness) });
+  const body = harness
+    ? withoutPlanApprovalCalls(withoutHarnessHandback(withoutRows))
+    : withoutRows;
   const raw = body === request.body ? request.raw : Buffer.from(JSON.stringify(body));
-  return { body, raw, followUp, deliverHandback, handbackKind };
+  return { body, raw, followUp, answers, messages, deliverHandback, handbackKind };
 }
 
 export function emitTerminal(emit: TerminalEmit, response: ServedReply): void {
@@ -120,27 +120,6 @@ export function emitTerminal(emit: TerminalEmit, response: ServedReply): void {
     usage: response.usage,
   });
   emit('message_stop', {});
-}
-
-export function finishHarnessDelivery(
-  nativeResult: MessagesResponse,
-  deliverHandback: boolean,
-  body: MessagesRequest,
-  emit: Emit,
-): MessagesResponse {
-  if (!deliverHandback) {
-    return nativeResult;
-  }
-  const result =
-    nativeResult.multi_followup === undefined
-      ? withHandback(nativeResult, recordedReport(nativeResult) ?? '')
-      : nativeResult;
-  if (body.stream) {
-    if (result !== nativeResult) {
-      emitHandback(emit, result);
-    }
-  }
-  return result;
 }
 
 function errorStatus(error: unknown): number {

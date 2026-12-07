@@ -14,20 +14,6 @@ export type MultiCorePolicy = {
 
 export type MultiCoreDisplayTools = { registered: string[]; revision?: number };
 
-export type MultiCoreUsagePane = {
-  updatedAt: string;
-  providers: Array<{
-    id: string;
-    name: string;
-    status: string;
-    summary: string;
-    details: string[];
-    url?: string;
-  }>;
-  receiptLines?: string[];
-  error?: string;
-};
-
 declare module 'claude-code' {
   interface PluginState {
     'multi-core': {
@@ -43,10 +29,10 @@ declare module 'claude-code' {
       /** Spawns routed to a provider model, by agent type, until each one's start is reported. */
       routedSpawns: Record<string, number>;
       displayTools: MultiCoreDisplayTools;
-      /** The usage pane's props, by session id. */
-      usagePanes: Record<string, MultiCoreUsagePane>;
       /** The gateway's per-session mod key, by session id. Never logged or drawn. */
       modKeys: Record<string, string>;
+      /** The URL of the gateway this process's mod started; empty when it started none. */
+      servedGateway: string;
     };
   }
 }

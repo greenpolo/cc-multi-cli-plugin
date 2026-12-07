@@ -50,18 +50,11 @@ export async function usageRoute(
     throw new Error('Usage query requires GET');
   }
   const session = identifier(url.searchParams.get('sessionId'), 'sessionId');
-  if (url.pathname === '/multi/mod/receipts') {
-    return { receipts: ledger.recent(session) };
-  }
   if (url.searchParams.get('view') === 'providers') {
     if (!dashboard) {
       throw new Error('Provider usage is unavailable');
     }
-    return dashboard.read(
-      session,
-      ledger.snapshot(session),
-      url.searchParams.get('refresh') === 'true',
-    );
+    return dashboard.read(session, url.searchParams.get('refresh') === 'true');
   }
   if (url.searchParams.get('billed') === 'true') {
     if (!billed) {

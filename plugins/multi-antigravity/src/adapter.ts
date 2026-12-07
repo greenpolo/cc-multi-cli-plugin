@@ -4,16 +4,15 @@ import { AntigravityHarness } from './harness.ts';
 import { ensureAntigravityHooks, installAntigravityHook } from './hooks.ts';
 import {
   type AntigravityModel,
+  antigravityDefaultRows,
   antigravityDefaultWorkerModel,
   antigravityPickerOptions,
   discoverAntigravityModels,
-  oneMillionContext,
 } from './models.ts';
 import { antigravityPermissionPolicy } from './permissions.ts';
 import { ANTIGRAVITY_TOOLS } from './progress.ts';
+import { removeAntigravityToolRelay } from './tool-relay.ts';
 import { antigravityUsageReader } from './usage-adapter.ts';
-
-const PREFIX = 'multi/antigravity/';
 
 const adapter: ProviderAdapter = {
   async connect({ env, harnessSettings }) {
@@ -36,6 +35,8 @@ const adapter: ProviderAdapter = {
     }
     // The hook points at this copy of the plugin; every launch makes it so.
     await installAntigravityHook();
+    // Claude Code's subagents reach agy as its own subagents now, not as MCP tools.
+    await removeAntigravityToolRelay();
     const harness = new AntigravityHarness(models, {
       checkPermissions: async (cwd, context) => {
         await ensureAntigravityHooks();
@@ -43,33 +44,25 @@ const adapter: ProviderAdapter = {
       },
     });
     return {
-      rows: () =>
-        antigravityPickerOptions(models).map(({ model, label, id }) => ({
-          model: oneMillionContext(model, id, env),
+      rows: (fullCatalog) => {
+        const rows = antigravityPickerOptions(models);
+        return (fullCatalog ? rows : antigravityDefaultRows(rows)).map(({ model, label }) => ({
+          model,
           label,
           description: 'Native Antigravity CLI',
           adjustableEffort: true,
-        })),
+        }));
+      },
       worker: { defaultId: antigravityDefaultWorkerModel },
-      // An advertised effort variant is collapsed into one synthesized picker row, so a model
-      // selected by its own variant ID matches no row. It is still a real Antigravity model
-      // and takes the same window, so the tag is decided here rather than from the picker.
-      retag: (native) => oneMillionContext(native, native.slice(PREFIX.length), env),
       harness,
       displayTools: ANTIGRAVITY_TOOLS,
+      // Offered Claude Code's Agent, the harness starts Claude subagents for agy's stand-ins.
+      claudeTools: true,
+      door: harness.door,
       usage: antigravityUsageReader(),
     };
   },
   commands: {
-    '--antigravity-setup': {
-      help: 'install the scoped native permission hook',
-      async run() {
-        await installAntigravityHook();
-        console.log(
-          'Antigravity native permission hook installed. Native login remains owned by agy.',
-        );
-      },
-    },
     '--antigravity-models': {
       help: 'inspect the official Antigravity CLI catalog (native login required)',
       async run() {
@@ -79,15 +72,6 @@ const adapter: ProviderAdapter = {
   },
   environment: {
     MULTI_ANTIGRAVITY: '1 enables native Antigravity models and workers for a launch by hand',
-  },
-  account: {
-    verb: 'login',
-    run(args, { launcher }) {
-      if (args.length) {
-        throw new Error('Unsupported login arguments');
-      }
-      return launcher('--antigravity-setup');
-    },
   },
 };
 

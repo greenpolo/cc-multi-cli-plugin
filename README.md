@@ -26,7 +26,7 @@ Multi brings external models and coding harnesses into one Claude Code session t
 - **Delegate to provider workers.** Any agent type, Claude's built-ins or your own, runs on a provider model the Agent tool names (`model: "gemini-4-neon"`), keeping its own instructions and tools; native actions appear as tool rows under the harness's own tool names.
 - **Keep native execution.** OpenAI and Zen use Claude Code's tools; Cursor, Antigravity and Grok run their own SDK or CLI tools.
 - **Carry your session forward.** Resume saved sessions, and keep Remote Control when signed in to claude.ai.
-- **Terminal or desktop.** Works in `claude-multi` and in the Claude desktop app's Code tab.
+- **Just Claude Code.** Install the plugins and run `claude` as usual, in the terminal or the Claude desktop app's Code tab.
 - **Stay in control.** Claude's permission mode and explicit tool restrictions govern provider dispatch.
 
 ## Install
@@ -41,41 +41,44 @@ In Claude Code, add the marketplace and install the providers you want:
 /plugin install multi-antigravity@cc-multi-cli-plugin
 /plugin install multi-grok@cc-multi-cli-plugin
 /reload-plugins
-/multi-core:setup
 ```
 
-Install any subset; each provider pulls in the shared `multi-core` plugin. Open a new terminal, run `claude-multi`, and connect the providers you installed:
+Install any subset; each provider pulls in the shared `multi-core` plugin. Multi starts in
+that same session: there is no separate command or setup step. Sign in to the providers you
+installed with `/multi-core:login <provider>`:
 
 ### Providers
 
-| Plugin | Command | What it gives you |
+| Plugin | Sign in | What it gives you |
 | --- | --- | --- |
-| `multi-openai` | `/multi-openai:login` | [ChatGPT models through Codex](docs/openai.md) |
-| `multi-cursor` | `/multi-cursor:login` | [Official Cursor SDK models and workers](docs/cursor.md) |
-| `multi-zen` | `/multi-zen:connect` | [OpenCode Zen models with an API key](docs/zen.md) |
-| `multi-antigravity` | `/multi-antigravity:connect` | [Antigravity models and workers through `agy`](docs/antigravity.md) |
-| `multi-grok` | `/multi-grok:login` | [Grok models and workers through Grok Build](docs/grok.md) |
+| `multi-openai` | `/multi-core:login openai` | [ChatGPT models through Codex](docs/openai.md) |
+| `multi-cursor` | `/multi-core:login cursor` | [Official Cursor SDK models and workers](docs/cursor.md) |
+| `multi-zen` | `opencode auth login` (OpenCode Zen) or `OPENCODE_API_KEY` | [OpenCode Zen models with an API key](docs/zen.md) |
+| `multi-antigravity` | `agy`'s own sign-in | [Antigravity models and workers through `agy`](docs/antigravity.md) |
+| `multi-grok` | `grok login` | [Grok models and workers through Grok Build](docs/grok.md) |
 
-`multi status` shows installed/enabled providers; it does not test login or inference. `multi uninstall` removes the shell integration and keeps provider logins. Plain `claude` stays unchanged unless you explicitly choose `--command claude`. Rename the launch command or trim the `/model` rows with `/multi-core:setup --command <name> --models <ids>`. Details: [installation](docs/installation.md).
+Remote Control stays on when you are signed in to claude.ai. Claude reads the certificate
+that allows it only when a session starts, so the first session after installing runs
+without Remote Control and says so; every later session has it. Trim the `/model` rows with
+`/multi-core:setup --models <ids>`. Before removing the plugins, run `/multi-core:uninstall`.
+Details: [installation](docs/installation.md).
 
 <details>
 <summary>Installing with a coding agent</summary>
 
 Paste this into any coding agent:
 
-> Install cc-multi-cli-plugin by following https://github.com/greenpolo/cc-multi-cli-plugin/blob/main/docs/installation.md#for-agents. Ask which providers I want, what to name the launch command (default `claude-multi`), and which models to show in `/model` (curated provider defaults). Hand browser logins and API-key entry to me, and never ask for credentials in chat.
+> Install cc-multi-cli-plugin by following https://github.com/greenpolo/cc-multi-cli-plugin/blob/main/docs/installation.md#for-agents. Ask which providers I want and which models to show in `/model` (curated provider defaults). Hand browser logins and API-key entry to me, and never ask for credentials in chat.
 
 </details>
 
 ## Use
 
-Launch with `claude-multi`. `/model` lists the external models next to Claude's; `/effort` sets effort where the model supports it. Any agent type runs on a provider model when the Agent tool's `model` parameter names one, as a subagent with live progress, elapsed time and cancellation. Claude's permission mode governs every provider; see [permissions](docs/permissions.md). Resume a saved session with `claude-multi --resume <session-id>`.
+Run `claude`. `/model` lists the external models next to Claude's; `/effort` sets effort where the model supports it. Any agent type runs on a provider model when the Agent tool's `model` parameter names one, as a subagent with live progress, elapsed time and cancellation. Claude's permission mode governs every provider; see [permissions](docs/permissions.md). `claude --resume <session-id>` resumes a saved session.
 
-In the Claude desktop app, just start a new Code session after `/multi-core:setup`: Multi starts with it. See [installation](docs/installation.md#claude-desktop-app).
-
-Use `/multi-usage` to open a provider usage menu with quotas, billed spend where
-available, session tokens, and worker receipts. Set `MULTI_RECEIPTS_FILE` before
-launching to append JSONL receipts. See [usage and receipts](docs/usage.md).
+Type `/quota` to see the quota of the provider model you are using (agy's own
+`/quota`, for an Antigravity model). Set `MULTI_RECEIPTS_FILE` before
+starting Claude to append JSONL receipts. See [usage and receipts](docs/usage.md).
 
 ## Documentation
 

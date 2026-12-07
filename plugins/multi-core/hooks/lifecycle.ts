@@ -1,20 +1,17 @@
 import type { EngineInterface, Register, Timer } from 'claude-code';
 import { atom, read, update } from 'claude-code';
-import type {
-  MultiCoreDisplayTools,
-  MultiCorePolicy,
-  MultiCoreUsagePane,
-} from '../types/multi-core.d.ts';
+import type { MultiCoreDisplayTools, MultiCorePolicy } from '../types/multi-core.d.ts';
 import { shortStep, stepText, workerName } from './brand.ts';
-import { stopServed } from './desktop.ts';
 import { forgetKey, getJson, isActive, postJson, type Wire } from './gateway.ts';
 import { isHarnessModel, isMultiModel } from './provider.ts';
 import { type RowsClient, syncDisplayTools } from './rows.ts';
+import { stopServed } from './serve.ts';
 import { withBounded } from './state.ts';
 
 // State values are named where they are read: the engine's scan reads an atom's plugin and key
 // from this file's own source, not across an import.
 const policy = atom({ plugin: 'multi-core', key: 'policy' } as const, {} as MultiCorePolicy);
+const servedGateway = atom({ plugin: 'multi-core', key: 'servedGateway' } as const, '');
 const agentModels = atom(
   { plugin: 'multi-core', key: 'agentModels' } as const,
   {} as Record<string, string>,
@@ -35,10 +32,6 @@ const routedSpawns = atom(
 const displayTools = atom(
   { plugin: 'multi-core', key: 'displayTools' } as const,
   { registered: [] } as MultiCoreDisplayTools,
-);
-const usagePanes = atom(
-  { plugin: 'multi-core', key: 'usagePanes' } as const,
-  {} as Record<string, MultiCoreUsagePane>,
 );
 
 const rowsClient = ($: EngineInterface): RowsClient => ({
@@ -205,6 +198,15 @@ export const register = (on: Parameters<Register>[0], _options: Parameters<Regis
   on('turn.complete', async ($, event, next) => {
     const key = event.agentId ?? 'main';
     const model = (await read($, agentModels))[key];
+    if (isHarnessModel(model)) {
+      // A native run is served step by step; a turn that ended between steps (Esc,
+      // a turn limit) asks for no next step, so its run stops here. A finished run
+      // is unaffected.
+      await postJson(wire($), '/multi/mod/run/cancel', {
+        sessionId: await $.session.id(),
+        agentId: event.agentId,
+      });
+    }
     if (isMultiModel(model)) {
       await postJson(wire($), '/multi/mod/usage/complete', {
         sessionId: await $.session.id(),
@@ -236,9 +238,10 @@ export const register = (on: Parameters<Register>[0], _options: Parameters<Regis
       stopPoll(key);
     }
     await forgetSession($, event.sessionId, next.signal);
-    // A desktop session's gateway (desktop.ts) ends with it; after a `/clear` or a resume
-    // the same process goes on under another session and keeps it.
-    if (!['clear', 'resume'].includes(event.reason) && (await $.env.get('MULTI_DESKTOP_GATEWAY'))) {
+    // The gateway this mod started (serve.ts) ends with the session; after a `/clear` or a
+    // resume the same process goes on under another session and keeps it. A gateway it
+    // inherited belongs to another session and is never stopped from here.
+    if (!['clear', 'resume'].includes(event.reason) && (await servesOwnGateway($))) {
       await postJson(
         wire($),
         '/multi/mod/stop',
@@ -251,6 +254,12 @@ export const register = (on: Parameters<Register>[0], _options: Parameters<Regis
   });
 };
 
+/** Whether the gateway this session points at is the one this process's mod started. */
+async function servesOwnGateway($: EngineInterface): Promise<boolean> {
+  const url = await $.env.get('MULTI_MOD_GATEWAY_URL');
+  return Boolean(url) && url === (await read($, servedGateway));
+}
+
 /** Forgets everything the hooks held for the session that ended, here and in the gateway. */
 async function forgetSession($: EngineInterface, sessionId: string, signal: AbortSignal) {
   await update($, policy, () => ({}));
@@ -260,10 +269,6 @@ async function forgetSession($: EngineInterface, sessionId: string, signal: Abor
   await update($, claudeTypes, () => []);
   await update($, routedSpawns, () => ({}));
   await update($, displayTools, () => ({ registered: [] }));
-  await update($, usagePanes, (held) => {
-    const { [sessionId]: _closed, ...others } = held;
-    return others;
-  });
   $.ui.status(undefined);
   if (await isActive(wire($))) {
     await postJson(wire($), '/multi/mod/detach', { sessionId }, { timeoutMs: 1000, signal });

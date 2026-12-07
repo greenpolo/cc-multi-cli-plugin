@@ -41,13 +41,13 @@ const cwd = await mkdtemp(path.join(os.tmpdir(), 'native-openai-cache-'));
 console.log(`Artifacts: ${cwd}`);
 const workers = {
   'openai-native': {
-    model: 'multi/openai/gpt-6-astra',
+    model: 'multi/openai/gpt-6.2-astra',
     description: 'CACHE_VISIBLE_WORKER',
     prompt: 'Follow the task.',
     tools: ['Read'],
   },
   'openai-native-high': {
-    model: 'multi/openai/gpt-6-astra',
+    model: 'multi/openai/gpt-6.2-astra',
     description: 'CACHE_HIDDEN_EFFORT',
     prompt: 'Follow the task.',
     tools: ['Read'],
@@ -162,7 +162,7 @@ async function runClaude(port: number, turn: number) {
       turn === 0 ? '--session-id' : '--resume',
       session,
       '--model',
-      'multi/openai/gpt-6-astra',
+      'multi/openai/gpt-6.2-astra',
       '--effort',
       'low',
       '--allowedTools',
@@ -236,7 +236,7 @@ for (let turn = 0; turn < 3; turn++) {
       assert.equal(url, 'https://chatgpt.com/backend-api/codex/responses');
       assert(samples.length < 6, 'Six-request inference budget exhausted');
       const body: ResponsesRequest = JSON.parse(String(init.body));
-      assert.equal(body.model, 'gpt-6-astra');
+      assert.equal(body.model, 'gpt-6.2-astra');
       assert.equal(body.reasoning.effort, 'low');
       assert(body.prompt_cache_key);
       assert.match(body.prompt_cache_key, /^[a-f0-9]{64}$/);

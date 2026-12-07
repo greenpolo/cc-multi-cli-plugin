@@ -1,9 +1,11 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { isToolCallId, TOOL_CALL_ID_PREFIX, type ToolAnswer } from '../claude-tools/offer.ts';
 import type {
   ContentBlock,
   MessagesRequest,
   MessagesResponse,
   RequestMessage,
+  ResponseContentBlock,
 } from '../server/messages.ts';
 import { setBounded } from '../util/bounded.ts';
 import { isRecord } from '../util/record.ts';
@@ -37,7 +39,6 @@ const maximumName = 64 - DISPLAY_TOOL_PREFIX.length;
 const maximumTools = 160;
 const maximumRows = 2048;
 const maximumSessions = 128;
-const maximumFollowUps = 2048;
 const maximumOutput = 16 * 1024;
 const maximumInputValue = 2000;
 const maximumInputKeys = 32;
@@ -48,9 +49,19 @@ const namePattern = /^[A-Za-z0-9_-]+$/;
  */
 const issuedId = /^toolu_multi_[a-f0-9]{32}$/;
 const reminderOnly = /^(?:\s*<system-reminder>[\s\S]*?<\/system-reminder>\s*)*$/;
+/**
+ * A message Claude Code delivers to an agent at its next tool round: a reminder,
+ * inside that round's tool result, that opens by saying who sent a message while the
+ * agent was working (Claude Code 2.1.335: "The coordinator sent a message while you
+ * were working:" for a main agent's SendMessage to a running subagent).
+ */
+const deliveredMessage =
+  /<system-reminder>\s*[^\n<]*sent a message while you were working:[\s\S]*?<\/system-reminder>/g;
+const unwrappedMessage =
+  /[^\n]*sent a message while you were working:[\s\S]*?(?:Address this before completing your current task\.|$)/g;
 
 /**
- * The follow-up text when a reply deferred none; a turn's last message must say
+ * The last step's text when a run ended on its rows; a turn's last message must say
  * something, or the engine asks the model again for visible output.
  */
 export const followUpFallback = 'Native run finished.';
@@ -84,27 +95,13 @@ export type DisplayToolUse = {
 };
 
 type IssuedRow = { session: string; id: string; output: string; isError: boolean };
-/**
- * A reply's deferred text and the context its rows were written over: the
- * follow-up is the turn's last response, which Claude Code reads the window's fill from.
- */
-type FollowUp = { text: string; usage?: MessagesResponse['usage'] };
-/** The session, worker and provider a reply with rows was written for. */
-export type FollowUpOwner = { scope: string; provider: string };
-/** A reply's deferred text, bound to its owner and to the rows that reply wrote. */
-type PendingFollowUp = FollowUp & {
-  owner: FollowUpOwner;
-  session: string;
-  response: string;
-  rows: ReadonlySet<string>;
-};
 
 /** A follow-up request names rows another session, worker or provider's reply wrote. */
 export class FollowUpRefused extends Error {}
 /** Neither the gateway nor the harness record holds the reply those rows belong to. */
 export class FollowUpUnavailable extends Error {}
 
-const refusedFollowUp =
+export const refusedFollowUp =
   "Display row results belong to another session or worker's reply; its answer is not returned here.";
 export const unavailableFollowUp =
   'The answer of the reply these display rows belong to is no longer available (the gateway ' +
@@ -119,6 +116,86 @@ function displayName(native: unknown): string | undefined {
 
 export function isDisplayTool(name: unknown): boolean {
   return typeof name === 'string' && name.startsWith(DISPLAY_TOOL_PREFIX);
+}
+
+/**
+ * One Claude Code reply of a native run: its blocks in order, and the display
+ * rows among them, which the engine answers before it asks for the next step.
+ */
+export type ReplyStep = { blocks: ResponseContentBlock[]; rows: string[] };
+
+/** A display row this gateway wrote into a native run's reply. */
+export function isDisplayRow(
+  block: ResponseContentBlock,
+): block is Extract<ResponseContentBlock, { type: 'tool_use' }> {
+  return block.type === 'tool_use' && isDisplayTool(block.name) && issuedId.test(block.id);
+}
+
+/**
+ * How a native run's reply reaches Claude Code: as Claude's own turn would, one
+ * reply per step, each ending after its display rows. A step ends where visible
+ * content follows rows; rows back to back share one step, and blank text between
+ * rows is not shown. A run that ends on its rows gets a last step that only says
+ * it finished. `server/steps.ts` cuts a live run the same way.
+ */
+export function replySteps(content: readonly ResponseContentBlock[]): ReplyStep[] {
+  const steps: ReplyStep[] = [];
+  let current: ReplyStep = { blocks: [], rows: [] };
+  steps.push(current);
+  for (const block of content) {
+    if (isDisplayRow(block)) {
+      current.blocks.push(block);
+      current.rows.push(block.id);
+    } else if (!current.rows.length) {
+      current.blocks.push(block);
+    } else if (!(block.type === 'text' && !block.text.trim())) {
+      current = { blocks: [block], rows: [] };
+      steps.push(current);
+    }
+  }
+  if (current.rows.length) {
+    steps.push({ blocks: [{ type: 'text', text: followUpFallback }], rows: [] });
+  }
+  return steps;
+}
+
+/** The text of a step's blocks, joined. */
+export function stepText(step: ReplyStep | undefined): string {
+  return (step?.blocks ?? [])
+    .flatMap((block) => (block.type === 'text' ? [block.text] : []))
+    .join('');
+}
+
+/** The step whose rows `ids` answer: every id is one of that step's rows. */
+function answeredStep(steps: readonly ReplyStep[], ids: readonly string[]): number {
+  if (!ids.length) {
+    return -1;
+  }
+  return steps.findIndex((step) => ids.every((id) => step.rows.includes(id)));
+}
+
+/**
+ * The rest of a run a harness's durable record holds after the step `ids`
+ * answer, for a gateway that no longer runs it (a restart): its text alone, since
+ * the tokens of its rows died with the gateway that issued them.
+ */
+export function recordedRest(
+  response: MessagesResponse | undefined,
+  ids: readonly string[],
+): { text: string; usage: MessagesResponse['usage'] } | undefined {
+  if (!response) {
+    return undefined;
+  }
+  const steps = replySteps(response.content);
+  const answered = answeredStep(steps, ids);
+  if (answered < 0) {
+    return undefined;
+  }
+  const text = steps
+    .slice(answered + 1)
+    .map((step) => stepText(step))
+    .join('');
+  return { text: text.trim() ? text : followUpFallback, usage: response.usage };
 }
 
 /** Tool rules naming display tools restrict nothing native; mappers drop them. */
@@ -366,9 +443,6 @@ export class DisplayRows {
   /** The names each session's mod acknowledged: another session registered nothing of these. */
   private readonly registered = new Map<string, Set<string>>();
   private readonly rows = new Map<string, IssuedRow>();
-  /** The pending reply of each scope, and which scope wrote each of its rows. */
-  private readonly followUps = new Map<string, PendingFollowUp>();
-  private readonly rowOwners = new Map<string, string>();
   private revision = 0;
 
   /** Offers native tool names to the mod; a name it cannot register is ignored. */
@@ -443,78 +517,11 @@ export class DisplayRows {
     return { output: row.output, isError: row.isError };
   }
 
-  /**
-   * Holds a reply's deferred text for the request that answers its rows. It is
-   * the scope's pending reply, replacing the one before it, and only that scope
-   * and provider may read it (see `followUp`).
-   */
-  rememberFollowUp(
-    owner: FollowUpOwner,
-    reply: { id: string; rows: readonly string[]; text: string; usage?: MessagesResponse['usage'] },
-  ) {
-    this.dropFollowUp(owner.scope);
-    this.followUps.set(owner.scope, {
-      owner: { ...owner },
-      session: sessionOf(owner.scope),
-      response: reply.id,
-      rows: new Set(reply.rows),
-      text: reply.text,
-      ...(reply.usage ? { usage: reply.usage } : {}),
-    });
-    for (const id of reply.rows) {
-      this.rowOwners.set(id, owner.scope);
-    }
-    while (this.followUps.size > maximumFollowUps) {
-      this.dropFollowUp(this.followUps.keys().next().value as string);
-    }
-  }
-
-  /**
-   * The pending reply every one of `ids` belongs to, for its own scope and
-   * provider; undefined when this gateway holds none of them (a restart or an
-   * eviction), so the caller can consult the harness record. Rows of another
-   * scope, another provider, or of more than the pending reply are refused.
-   */
-  followUp(owner: FollowUpOwner, ids: readonly string[]): FollowUp | undefined {
-    const scopes = ids.map((id) => this.rowOwners.get(id));
-    if (scopes.every((scope) => scope === undefined)) {
-      return undefined;
-    }
-    const pending = this.followUps.get(owner.scope);
-    if (
-      !pending ||
-      pending.owner.provider !== owner.provider ||
-      scopes.some((scope) => scope !== owner.scope) ||
-      ids.some((id) => !pending.rows.has(id))
-    ) {
-      throw new FollowUpRefused(refusedFollowUp);
-    }
-    return { text: pending.text, ...(pending.usage ? { usage: pending.usage } : {}) };
-  }
-
-  private dropFollowUp(scope: string) {
-    const pending = this.followUps.get(scope);
-    if (!pending) {
-      return;
-    }
-    this.followUps.delete(scope);
-    for (const id of pending.rows) {
-      if (this.rowOwners.get(id) === scope) {
-        this.rowOwners.delete(id);
-      }
-    }
-  }
-
   forgetSession(session: string) {
     this.registered.delete(session);
     for (const [token, row] of this.rows) {
       if (row.session === session) {
         this.rows.delete(token);
-      }
-    }
-    for (const [scope, pending] of this.followUps) {
-      if (pending.session === session) {
-        this.dropFollowUp(scope);
       }
     }
   }
@@ -528,29 +535,6 @@ function sessionOf(scope: string): string {
   } catch {
     return scope;
   }
-}
-
-/**
- * A reply's deferred text from a harness's durable record of it: only when that
- * reply wrote every one of `ids` and held text back. The record belongs to one
- * session and worker, so it answers only their own rows.
- */
-export function recordedFollowUp(
-  response: MessagesResponse | undefined,
-  ids: readonly string[],
-): FollowUp | undefined {
-  if (!response || typeof response.multi_followup !== 'string' || !ids.length) {
-    return undefined;
-  }
-  const rows = new Set(
-    response.content.flatMap((block) =>
-      block.type === 'tool_use' && isDisplayTool(block.name) ? [block.id] : [],
-    ),
-  );
-  if (ids.some((id) => !rows.has(id))) {
-    return undefined;
-  }
-  return { text: response.multi_followup, usage: response.usage };
 }
 
 /**
@@ -578,19 +562,28 @@ function blocks(message: RequestMessage | undefined): ContentBlock[] | undefined
   return message && Array.isArray(message.content) ? message.content : undefined;
 }
 
-function displayIds(messages: readonly RequestMessage[]): Set<string> {
+/** A tool use the gateway wrote: a display row or, with `calls`, a Claude Code tool a run called. */
+function isWritten(block: ContentBlock, calls: boolean): block is ContentBlock & { id: string } {
+  if (block.type !== 'tool_use' || typeof block.id !== 'string') {
+    return false;
+  }
+  return (
+    (isDisplayTool(block.name) && issuedId.test(block.id)) || (calls && isToolCallId(block.id))
+  );
+}
+
+/**
+ * The tool uses of `messages` that the gateway wrote into a native run's reply: its
+ * display rows and, with `calls`, the Claude Code tools the run called.
+ */
+function displayIds(messages: readonly RequestMessage[], calls = false): Set<string> {
   const ids = new Set<string>();
   for (const message of messages) {
     if (message.role !== 'assistant') {
       continue;
     }
     for (const block of blocks(message) ?? []) {
-      if (
-        block.type === 'tool_use' &&
-        isDisplayTool(block.name) &&
-        typeof block.id === 'string' &&
-        issuedId.test(block.id)
-      ) {
+      if (isWritten(block, calls)) {
         ids.add(block.id);
       }
     }
@@ -599,10 +592,11 @@ function displayIds(messages: readonly RequestMessage[]): Set<string> {
 }
 
 /**
- * The display row ids a request only answers: its last message holds nothing but
- * tool results for the display rows of the assistant message before it (and
- * system reminders or `system` turns). Such a request is the engine continuing after running rows;
- * the gateway answers it with the reply's deferred text, never a native run.
+ * The tool use ids a request only answers: its last message holds nothing but tool
+ * results for the display rows, and the Claude Code tools the run called, of the
+ * assistant message before it (and system reminders or `system` turns). Such a request
+ * is the engine continuing after a step; the gateway answers it with the run's next
+ * step, never a new native run.
  */
 export function displayFollowUp(body: MessagesRequest): string[] | undefined {
   if (!wellFormed(body)) {
@@ -615,7 +609,7 @@ export function displayFollowUp(body: MessagesRequest): string[] | undefined {
   if (!last || turns.at(-1)?.role !== 'user' || previous?.role !== 'assistant') {
     return undefined;
   }
-  const rows = displayIds([previous]);
+  const rows = displayIds([previous], true);
   const results = last.filter((block) => block.type === 'tool_result');
   if (
     !rows.size ||
@@ -630,6 +624,73 @@ export function displayFollowUp(body: MessagesRequest): string[] | undefined {
     return undefined;
   }
   return results.map((block) => String(block.tool_use_id));
+}
+
+/**
+ * The messages Claude Code delivered with a request that continues a native run: what
+ * a main agent sent the run while it worked. Claude Code puts one in the results of the
+ * run's display rows, or, to a gateway, in a `system` turn after them. Each is the
+ * reminder as Claude Code wrote it, so the CLI reads what Claude would.
+ */
+export function rowMessages(body: MessagesRequest): string[] {
+  const messages = body.messages ?? [];
+  const turns = messages.filter((message) => message.role !== 'system');
+  const rows = displayIds(turns.slice(-2, -1));
+  const inResults = (blocks(turns.at(-1)) ?? []).flatMap((block) =>
+    block.type === 'tool_result' && rows.has(String(block.tool_use_id))
+      ? delivered(resultText(block.content))
+      : [],
+  );
+  const lastAssistant = messages.findLastIndex((message) => message.role === 'assistant');
+  const inSystem = messages
+    .slice(lastAssistant + 1)
+    .filter((message) => message.role === 'system')
+    .flatMap((message) =>
+      typeof message.content === 'string'
+        ? delivered(message.content)
+        : message.content.flatMap((block) =>
+            block.type === 'text' && typeof block.text === 'string' ? delivered(block.text) : [],
+          ),
+    );
+  return [...inResults, ...inSystem];
+}
+
+/**
+ * The delivered messages in `text`: each reminder, or, where no reminder wraps one, the
+ * notice from its opening line to Claude Code's closing request (or the text's end).
+ */
+function delivered(text: string): string[] {
+  return text.match(deliveredMessage) ?? text.match(unwrappedMessage) ?? [];
+}
+
+function resultText(content: unknown): string {
+  if (typeof content === 'string') {
+    return content;
+  }
+  if (!Array.isArray(content)) {
+    return '';
+  }
+  return content
+    .flatMap((item) => (isRecord(item) && typeof item.text === 'string' ? [item.text] : []))
+    .join('\n');
+}
+
+/**
+ * What Claude Code answered the Claude Code tools a native run called, by tool use
+ * id, from a follow-up request's last message.
+ */
+export function toolCallAnswers(body: MessagesRequest): Map<string, ToolAnswer> {
+  const answers = new Map<string, ToolAnswer>();
+  const turns = (body.messages ?? []).filter((message) => message.role !== 'system');
+  for (const block of blocks(turns.at(-1)) ?? []) {
+    if (block.type === 'tool_result' && isToolCallId(block.tool_use_id)) {
+      answers.set(block.tool_use_id, {
+        text: resultText(block.content),
+        isError: block.is_error === true,
+      });
+    }
+  }
+  return answers;
 }
 
 /**
@@ -687,7 +748,17 @@ function withoutRows(message: RequestMessage, rows: ReadonlySet<string>): Reques
         !(block.type === 'tool_result' && rows.has(String(block.tool_use_id))),
     )
     .map(scrubbed);
-  return { ...message, content: kept };
+  // The turn between two steps of one native run held only the rows' results and
+  // Claude Code's reminders: without the results it goes, so the steps close up
+  // into the one assistant turn the harness recorded.
+  const betweenSteps =
+    message.role === 'user' &&
+    content.some((block) => block.type === 'tool_result' && rows.has(String(block.tool_use_id))) &&
+    kept.every(
+      (block) =>
+        block.type === 'text' && typeof block.text === 'string' && reminderOnly.test(block.text),
+    );
+  return { ...message, content: betweenSteps ? [] : kept };
 }
 
 function asBlocks(content: RequestMessage['content']): ContentBlock[] {
@@ -719,18 +790,30 @@ function closedUp(messages: RequestMessage[]): RequestMessage[] {
  * its result or its catalogue line in the history. A call a model made to a
  * display name (which the mod refused) stays, so the model sees the refusal. A
  * request without any is returned unchanged, so ordinary traffic keeps its bytes.
+ *
+ * With `calls` (a request for a native harness), the Claude Code tools a native run
+ * called go too: the CLI's own record already holds each call and its result, and
+ * without them the run's steps close up into the one turn the harness recorded.
+ * Any other provider keeps them: they are real tool uses with real results.
  */
-export function withoutDisplayTools(body: MessagesRequest): MessagesRequest {
+export function withoutDisplayTools(
+  body: MessagesRequest,
+  { calls = false }: { calls?: boolean } = {},
+): MessagesRequest {
   if (!wellFormed(body)) {
     return body;
   }
   const tools = body.tools?.filter((tool) => !isDisplayTool(tool.name));
   const messages = body.messages ?? [];
   const serialized = JSON.stringify(messages);
-  if (tools?.length === body.tools?.length && !serialized.includes(DISPLAY_TOOL_SERVER)) {
+  if (
+    tools?.length === body.tools?.length &&
+    !serialized.includes(DISPLAY_TOOL_SERVER) &&
+    !(calls && serialized.includes(TOOL_CALL_ID_PREFIX))
+  ) {
     return body;
   }
-  const rows = displayIds(messages);
+  const rows = displayIds(messages, calls);
   const stripped = rows.size
     ? closedUp(messages.map((message) => withoutRows(message, rows)))
     : messages.map((message) => withoutRows(message, rows));

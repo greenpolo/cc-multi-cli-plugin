@@ -4,15 +4,10 @@ Run the official Grok Build CLI (`grok`) as a native coding worker inside Claude
 
 ## Setup
 
-Install the plugin as described in [docs/installation.md](installation.md), then
-sign in with the official flow:
-
-```text
-/multi-grok:login
-```
-
-From a checkout, the equivalent is `grok login` followed by a normal launch.
-`--grok-models` prints the catalog. The gateway uses the CLI's own account
+Install the plugin as described in [docs/installation.md](installation.md), then run
+`grok login` in your own terminal and start a new session; Multi finds `grok` on your
+`PATH`. A session whose `grok` is missing or signed out says so when it starts.
+`/multi-core:login --grok-models` prints the catalog. The gateway uses the CLI's own account
 credential for inference. Multi's usage reader loads the native auth file to
 check key and refresh-token presence and access-token expiry, but does not use
 those credentials for direct inference or expose them in usage responses.
@@ -21,7 +16,7 @@ every run: an API key silently outranks the browser login and would move billing
 from the subscription to metered xAI credit.
 
 The CLI renews its own access token — measured at six hours — from a refresh
-token it stores, and asks for a new sign-in periodically. `/multi-usage` reports
+token it stores, and asks for a new sign-in periodically. `/quota` reports
 whether a renewable login is present rather than counting down that short clock,
 and a failed run says to run `grok login`.
 

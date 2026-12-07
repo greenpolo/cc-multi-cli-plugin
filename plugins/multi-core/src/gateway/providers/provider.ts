@@ -19,14 +19,15 @@ export interface ProviderManifest {
   label: string;
   /** `direct`: Claude Code runs the tools. `harness`: the provider's SDK or CLI does. */
   kind: 'direct' | 'harness';
-  /** Position among providers in `/model`, the worker types and the usage pane. */
+  /** Position among providers in `/model`, the worker types and `/quota`. */
   order: number;
   /** What runs a worker of this provider, for the Agent type's description. */
   runs: string;
   /** The upstream a harness bills through, reported on its completion events. */
   endpoint?: string;
-  /** What a request is told when the provider is not connected in this session. */
-  unavailable?: string;
+  /** How to make the provider available, as `run codex login`: what a session start names
+   * for an enabled provider with no models, and a request to a provider it lacks is told. */
+  signIn?: string;
   usage: { name: string; url?: string; unavailable: string[] };
 }
 

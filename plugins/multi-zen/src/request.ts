@@ -36,7 +36,7 @@ function validateMedia(request: ResponsesRequest, model: ZenModel) {
 export function zenRequest(request: MessagesRequest, cacheKey: string) {
   const model = zenModel(request.model?.replace(/^multi\/zen\//, '') ?? '');
   if (!model || request.model !== `multi/zen/${model.id}`) {
-    throw new Error('Unknown Zen model. Run the launcher with --zen-models for supported choices.');
+    throw new Error('Unknown Zen model. See docs/zen.md for supported choices.');
   }
   if (
     request.max_tokens !== undefined &&

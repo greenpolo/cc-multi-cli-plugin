@@ -2,6 +2,7 @@
 
 import { timingSafeEqual } from 'node:crypto';
 import type http from 'node:http';
+import type { ToolAnswer } from '../claude-tools/offer.ts';
 import type { NativeHarness } from '../harness/native-harness.ts';
 import { MOD_KEY_HEADER, type ModSessionKeys } from '../mod/keys.ts';
 import type { PermissionContext } from '../providers/mode-hook.ts';
@@ -66,6 +67,10 @@ export interface ProviderRequest {
   agentId?: string;
   identity: ReturnType<typeof requestIdentity>;
   permissionContext?: PermissionContext;
+  /** Claude Code's results for the tools a native run called, on the request that brings them. */
+  toolAnswers?: ReadonlyMap<string, ToolAnswer>;
+  /** What a main agent sent a running native run, delivered with the tool round this request answers. */
+  runMessages?: readonly string[];
   emit: TerminalEmit;
   startStream: () => void;
   /** Arms the non-streamed keepalive before a slow upstream wait; a stream needs none. */
@@ -236,10 +241,10 @@ export function authorizeRequest(
       '/multi/mod/display-tools',
       '/multi/mod/usage',
       '/multi/mod/usage/complete',
-      '/multi/mod/receipts',
       '/multi/mod/detach',
       '/multi/mod/compact/authorize',
       '/multi/mod/compact/cancel',
+      '/multi/mod/run/cancel',
     ].includes(url.pathname) ||
     !['POST', 'GET', 'HEAD'].includes(req.method ?? '')
   ) {
@@ -269,10 +274,11 @@ export function routeOf(model: string | null | undefined): string {
 
 /** What a request for a provider this session does not run is told. */
 export function unavailable(provider: string): string {
-  return (
-    providerManifest(provider)?.unavailable ??
-    `${providerManifest(provider)?.label ?? provider} is not available in this session.`
-  );
+  const manifest = providerManifest(provider);
+  const label = manifest?.label ?? provider;
+  return manifest?.signIn
+    ? `${label} is not available in this session: ${manifest.signIn}, then start a new session.`
+    : `${label} is not available in this session.`;
 }
 
 export function externalModel(model: unknown) {
@@ -295,4 +301,35 @@ export function validateHarness(
   } catch (error) {
     throw new BadRequest(reason(error));
   }
+}
+
+/**
+ * Claude Code's own side requests on the session's model: the next-prompt suggestion
+ * after a turn, and its away and progress summaries. Each is a one-off fork of the
+ * conversation whose reply never joins it, so a native run must not take one as its
+ * next turn. Claude Code names the class in `x-claude-1p-request-class` when its gateway
+ * hint headers are on (a first-party session through the front door, or
+ * `CLAUDE_CODE_GATEWAY_HINT_HEADERS`); where they are off, the suggestion's own prompt
+ * still names it.
+ */
+export function isClaudeSideRequest(req: http.IncomingMessage, body: MessagesRequest): boolean {
+  const kind = header(req.headers['x-claude-1p-request-class']);
+  if (kind !== undefined && SIDE_REQUEST_CLASSES.has(kind)) {
+    return true;
+  }
+  const last = body.messages?.at(-1);
+  if (last?.role !== 'user') {
+    return false;
+  }
+  const content = typeof last.content === 'string' ? [last.content] : textsOf(last.content);
+  return content.some((text) => text.trimStart().startsWith(SUGGESTION_PROMPT));
+}
+
+const SIDE_REQUEST_CLASSES = new Set(['followup-generation', 'summary-extraction']);
+const SUGGESTION_PROMPT = '[SUGGESTION MODE:';
+
+function textsOf(content: unknown[]): string[] {
+  return content.flatMap((block) =>
+    isRecord(block) && block.type === 'text' && typeof block.text === 'string' ? [block.text] : [],
+  );
 }

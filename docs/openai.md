@@ -5,9 +5,9 @@ OpenAI models provide direct Responses requests while Claude Code runs the tool 
 ## Setup
 
 1. Install the core and OpenAI plugins. See [docs/installation.md](installation.md).
-2. Run `/multi-openai:login`.
+2. Run `/multi-core:login openai`.
 3. Complete the official Codex ChatGPT login in your browser.
-4. Relaunch the session so the model picker and workers load.
+4. Start a new session so the model picker and workers load.
 
 Codex stores the ChatGPT login in its `auth.json`. Credential renewal is CLI-owned. The gateway asks Codex to renew an expiring login and retries one HTTP authentication rejection. Run `codex login` when renewal fails.
 
@@ -15,7 +15,7 @@ Codex stores the ChatGPT login in its `auth.json`. Credential renewal is CLI-own
 
 Use `/model multi/openai/<model-id>` or choose a row in `/model`. Use `/effort <value>` for the main session.
 
-Models: `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-sol`, `gpt-6-astra`, `gpt-6.1-terra`,
+Models: `gpt-6.2-sol`, `gpt-6.2-astra`, `gpt-6.1-terra`,
 `gpt-6-luna`.
 
 ## Workers

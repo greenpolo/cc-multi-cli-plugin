@@ -9,7 +9,7 @@ usage. Provider setup and limits are documented in [docs/installation.md](docs/i
 ## Overview
 
 The plugin puts external models and coding harnesses inside one Claude Code
-session. The launcher registers provider models in `/model`; agent types stay Claude
+session. Each session's gateway lists provider models in `/model`; agent types stay Claude
 Code's own, and any of them runs on a provider model the Agent call names. The Node gateway routes requests, preserves Claude passthrough,
 and coordinates sessions.
 Claude Mods provide the in-engine control plane for model rows, worker rows,
@@ -27,8 +27,8 @@ Each provider is one folder, `plugins/multi-<name>/`. Its `provider.json` manife
 states its name, label, kind (`direct`: Claude Code runs the tools; `harness`: the
 provider's SDK or CLI does), display order, and usage text. Its
 `src/adapter.ts` default-exports the adapter core loads: sign-in and model discovery
-for a launch, the harness or request builder that runs it, its launcher flags, and its
-account verb. Core reads the manifests (`gateway/providers/provider.ts`), loads the adapters
+for a session, the harness or request builder that runs it, its own commands (such as
+`--cursor-models`), and its sign-in. Core reads the manifests (`gateway/providers/provider.ts`), loads the adapters
 (`gateway/providers/adapter.ts`), and imports no provider code. The hooks run inside
 Claude Code and cannot read those files, so they keep one small table
 (`hooks/provider.ts`) that `npm run check:providers` compares with the manifests.
@@ -47,6 +47,7 @@ Inside core, `src/gateway/` groups its files by job:
 | `providers/` | Provider manifests and adapters, agent definitions and the worker model catalog, and the permission record and settings readers. |
 | `direct/` | Translation for providers whose models Claude Code drives (Responses, conversation, tools, token estimates). |
 | `harness/` | The shared runtime of the CLI and SDK harnesses: session store, exchanges, process runner, progress, responses, notices. |
+| `claude-tools/` | Claude Code's Agent, SendMessage and TaskStop as a harness calls them for its CLI, and the `<task-notification>` reader. |
 | `util/` | Helpers with no Multi logic in them. |
 
 ```text
@@ -61,34 +62,47 @@ Claude Code session (/model, workers, prompts)
  Claude loop  Claude loop  provider loop
 ```
 
-## Desktop sessions
+## Session start
 
-The Claude desktop app starts Claude Code itself (with `CLAUDE_CODE_ENTRYPOINT`
-`claude-desktop` and Anthropic's own `ANTHROPIC_BASE_URL`), so no launcher sets the
-session up. The mod does it instead (`hooks/register.ts`, `hooks/desktop.ts`): at
-`session.start` in such a session, unless a launcher's gateway is already set, it starts
-`src/serve.ts` with `$.process.spawn` in the session's folder, waits on `$.clock` (8 s)
-for its one-line handshake (`launch/desktop.ts`: the variables to set, whether the front
-door is in use, and a notice), and sets each variable with `$.env.set`. `serve.ts`
-and the launcher start the gateway through one function (`launch/gateway.ts`). The
-gateway ends on `/multi/mod/stop`, which the mod sends at a `session.end` that is not a
+There is no launcher: every Claude Code session starts its own gateway. At
+`session.start` (which a `/reload-plugins` that loads the plugin also fires), the mod
+(`hooks/register.ts`, `hooks/serve.ts`) starts `src/serve.ts` with `$.process.spawn` in
+the session's folder, waits on `$.clock` (8 s) for its one-line handshake
+(`launch/handshake.ts`: the variables to set, whether the front door is in use, and a
+notice), and sets each variable with `$.env.set`. Any failure leaves plain Claude with a
+one-line notice.
+
+Before it starts one, the mod puts back the user's own values of any gateway variables
+the session holds: ones a hot reload's dead gateway left, or ones inherited from the Multi
+session that started this Claude. The URL of the gateway this process's mod started lives
+in `$.state`, never in the environment, so a `claude` started inside a session never takes
+the parent's gateway for its own and never stops it. `serve.ts` also starts from the
+user's own environment (`withoutGateway`, `install/process.ts`). Print and SDK runs
+(`CLAUDE_CODE_ENTRYPOINT` `sdk-*`) are served only with `MULTI_SERVE=1`, and a session with
+`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` (which blocks the mod's loopback calls) is not
+served. The gateway runs with `--use-env-proxy`, so Node honors the user's proxy.
+
+The gateway ends on `/multi/mod/stop`, which the mod sends at a `session.end` that is not a
 `/clear` or a resume, when the Claude Code that started it is gone, or when the module
-unloads; a hot reload starts a new one. Any failure leaves plain Claude with a one-line
-notice.
+unloads; a hot reload starts a new one, whose new mod key and empty permission snapshot the
+mod takes up (it clears its held key and posts the snapshot again).
 
 Claude Code reads `NODE_EXTRA_CA_CERTS` once, at its start, before any mod runs, and
-`$.env.set` of it changes nothing for Claude Code's own connections. So the front door in
-a desktop session uses the certificate setup installs (`launch/certificate.ts`, P-256,
-397 days, renewed by setup in its last 30, key 0600 under Multi's data directory), which
-Claude trusts because setup names its trust file (the user's own extra certificates plus
-this one) in `env.NODE_EXTRA_CA_CERTS` of Claude's user settings. `serve.ts` uses the
-front door only when the session's `NODE_EXTRA_CA_CERTS` file holds that certificate and it
-has a day left; otherwise it uses `ANTHROPIC_BASE_URL`. Desktop sessions take no launcher
-settings either, so `/model` rows come from `modelPicker` in Claude's user settings:
-setup writes the connected providers' rows, and `serve.ts` refreshes them when they
-change. A settings hook (`settings.read`) cannot carry them: its answer reached neither
-the model list nor the environment on Claude Code 2.1.330. Uninstall restores both
-settings.
+`$.env.set` of it changes nothing for Claude Code's own connections. So the front door
+uses a certificate installed for the whole installation (`launch/certificate.ts`, P-256,
+397 days, renewed in its last 30, key 0600 under Multi's data directory), which Claude
+trusts because each session that could use the front door names its trust file (the
+user's own extra certificates plus this one) in `env.NODE_EXTRA_CA_CERTS` of Claude's user
+settings (`install/installation.ts`). A renewal keeps the previous certificate in the trust
+file until it expires, and a gateway serves whichever certificate the trust file held when
+its Claude started; with none, the session uses `ANTHROPIC_BASE_URL` and its notice says
+Remote Control works from the next session. `/model` rows come from `modelPicker` in
+Claude's user settings, which each gateway refreshes from the connected providers. A
+settings hook (`settings.read`) cannot carry them: its answer reached neither the model
+list nor the environment on Claude Code 2.1.330. The enabled `multi-<name>` plugins
+decide which providers connect. Writes to Claude's settings and Multi's state run under
+one lock (`state.lock`). `/multi-core:uninstall` restores both settings. The first session
+of 0.5 removes an earlier release's launch command and shell-profile PATH block.
 
 ## Request flow
 
@@ -98,12 +112,13 @@ How Claude Code reaches the gateway depends on its login. Signed in to claude.ai
 no API key and no provider or base URL of the user's own, the gateway is Claude Code's
 HTTPS proxy (the front door, `gateway/server/front-door.ts`) and `ANTHROPIC_BASE_URL` is left
 alone, so Claude Code stays first-party and keeps Remote Control. The front door ends
-the TLS connection to `api.anthropic.com` with a certificate made for the session
-(`gateway/server/self-signed.ts`) that only the launched Claude Code trusts, through
-`NODE_EXTRA_CA_CERTS`, and hands the requests to the ordinary handler; a decrypted
+the TLS connection to `api.anthropic.com` with the installed certificate Claude trusts
+through `NODE_EXTRA_CA_CERTS`, and hands the requests to the ordinary handler; a decrypted
 request without the session token goes to Anthropic untouched. Every other host is a
 byte tunnel, through the user's own proxy when one applies. Commands Claude runs get the
-user's own proxy settings back from a `CLAUDE_ENV_FILE` script (`launch/front-door.ts`).
+user's own environment back from a `CLAUDE_ENV_FILE` script (`launch/front-door.ts`), with
+either transport: the user's own proxy, base URL and headers, and none of the gateway's
+variables, so a `claude` a command starts never routes through this session's gateway.
 A first-party Claude Code may send a turn as part of a message thread kept on Anthropic's
 servers (a `thread` field; a continue carries only the new messages and no tools). Claude
 models keep that; for an external model the gateway answers Anthropic's
@@ -118,9 +133,7 @@ Every path other than Messages and `/multi/*` is forwarded as raw bytes, and a
 failed upstream connection is dropped so Claude Code's own retry runs. The gateway
 also translates direct-provider requests. It honors `HTTPS_PROXY` and forwards to
 a caller-set
-`ANTHROPIC_BASE_URL`. A `claude` started by a command inside the session gets
-the session-start environment back (`launch/nested-env.ts`, a PATH shim and the
-bootstrap), so it never routes through the session gateway. Hosted-API
+`ANTHROPIC_BASE_URL`. Hosted-API
 providers build their own requests: `gateway/direct/request.ts` defines the
 contract, each direct provider's `gateway-request.ts` implements it, and the gateway
 owns keepalive, events, and failure mapping. `gateway/providers/provider.ts` is the one reader
@@ -155,6 +168,44 @@ as Claude keeps its default. Effort is never part of a model name: a worker runs
 effort Claude Code sends for it (the Agent call's `effort`, else the session's), which
 Multi passes through untouched and the provider validates.
 
+## Claude subagents in a native CLI
+
+A CLI with its own subagent tools gets Claude Code's subagents as subagents of its own,
+so its model uses the tools it was trained on. Today that is Antigravity: each Claude Code
+agent type is an agy agent, `claude-<type>` (a "stand-in", `multi-antigravity/src/stand-ins.ts`).
+
+1. **The provider door** (`server/provider-door.ts`). A provider that declares `door` gets
+   a key per CLI process: `HTTPS_PROXY=http://<key>@127.0.0.1:<port>` and a certificate
+   for the hosts it reads. CONNECT with a key to one of those hosts ends in TLS in the
+   gateway; every request goes to the provider's handler, which answers it itself or
+   passes it on to its host untouched (watching the reply, decoded, if it likes). Any other
+   host is a byte tunnel, through the person's own proxy when one is set. A CONNECT
+   without a key is the front door's. The CLI stays signed in to its own service and the
+   gateway never reads its credentials.
+2. **Harness tools** (`claude-tools/offer.ts`). When Claude Code sends its Agent tool, the
+   harness may call `Agent`, `SendMessage` and `TaskStop` in process (`OfferedTools.call`).
+   A call is not run by the gateway: `StepRun.call` writes a real tool use into the run's
+   reply and ends the step, Claude Code runs it as its own (its row, permission prompt,
+   hooks and transcript), and the answer returns to the harness when the request that
+   carries it arrives. An Agent call naming a provider's model is normalized as one from
+   any other model is (`worker-models.ts`).
+3. **Notices and parking** (`claude-tools/notices.ts`, `harness/mailbox.ts`). Claude Code
+   reports a background agent with a `<task-notification>` in the main agent's next turn.
+   The gateway hands each to the run (`RunMailbox.notify`). A harness whose CLI now waits
+   only on background agents parks its run (`RunMailbox.park`): the step ends as
+   `end_turn`, as a Claude main agent's turn ends while its agents work, and the run goes
+   on. Claude Code's next request resumes the same run if it carries a notice the run
+   takes; a person's prompt replaces it instead.
+
+For agy: Gemini's `invoke_subagent` for a stand-in passes through and is seen; the
+stand-in's first model call starts the Claude agent (`Agent`, in the background) and is
+held open, with an SSE comment every 15 s past agy's 10-minute limit. The notice answers
+the held call with the agent's result, and agy's own idle notice tells Gemini. agy hands a
+subagent a message only between its model calls, so Gemini's `send_message` to a stand-in
+ends the held call at once; the message arrives as the stand-in's next call and goes on as
+`SendMessage`. Gemini's kill closes the held call, which becomes `TaskStop`. A stand-in call
+for an invocation Multi did not see is refused in its answer.
+
 ## Execution contracts per provider
 
 | Provider | Tool execution | State ownership | Authentication |
@@ -182,23 +233,34 @@ sits in the transcript of the `/model` session or worker that ran it. Display to
 are never model tools: they register in the engine lazily, only when a harness
 prompt, worker, or step needs them, and the gateway strips them (and their
 `tool_reference` blocks) from every provider's tools and history. The mod defers
-them and refuses any call without an issued token, and the
-gateway answers the engine's follow-up request with the reply's remaining text
-without a native run. Nothing is replayed or re-executed. Cursor supports Auto, Plan, and Bypass. Antigravity uses its native CLI
+them and refuses any call without an issued token. The run reaches Claude Code
+step by step, as Claude's own turn does (`server/steps.ts`): each reply ends after
+its rows once more text follows or the run goes quiet, and the engine's next request
+streams the same run on, without a native run of its own. That request is the tool
+round where Claude Code delivers what a main agent sent the run with SendMessage (to
+a gateway, a `system` turn after the rows' results): the gateway lifts it out and posts it to the run's
+mailbox (`harness/mailbox.ts`), and a harness that can hands it to its CLI mid-run.
+Antigravity does so through agy's own `PreInvocation` hook, which adds it as a user
+message before agy's next model call; what the turn ended without reading becomes the
+conversation's next agy turn in the same reply. A message that arrives after a run's
+outcome is fixed becomes a new turn once the run ends. Nothing is replayed or re-executed. Cursor supports Auto, Plan, and Bypass. Antigravity uses its native CLI
 with Claude policy enforcement at the prompt boundary. Grok carries the same
 policy in its own run arguments, and each announced toolset is checked against
 it because an unknown removal is accepted and ignored by that CLI. Antigravity
-runs an allowlist built from the Claude grant: unmapped tools are denied in
-every mode, scheduling, messaging, task, and knowledge-deletion tools are always
-denied, and write tools cannot touch agy's own hook or config files.
+runs an allowlist built from the Claude grant: tools no Claude tool maps to (agy's
+own subagents and messaging, scheduling, tasks, MCP) follow Claude's mode, so Plan
+leaves them out and an explicit tool list can, and write tools cannot touch agy's own
+hook or config files.
 
 All three harnesses share their session store, in-flight exchange registry,
 response builder, durable completion, notices, failure classifier, and the
 transcript action summary from `plugins/multi-core/src/gateway/harness/`.
 Grok and Antigravity additionally share a CLI harness base (`harness/cli.ts`:
-the request flow around one native run), native process execution, text prompt
+the request flow around one native run), text prompt
 preparation, and the native action tracker (Cursor uses it too) that turns
-native actions into display rows; Cursor retains its
+native actions into display rows. Grok runs one CLI process per turn through the shared
+runner (`harness/process.ts`); Antigravity keeps one `agy` per conversation open in its
+stream-json input mode (`multi-antigravity/src/stream.ts`). Cursor retains its
 SDK and image-aware prompt format. Each provider still owns
 its own event grammar, CLI argument construction, usage accounting, and (for
 Cursor) SDK agent lifecycle. The shared layer owns turn leases, lock lifetime,
@@ -249,7 +311,7 @@ prompts are never parsed or intercepted: Anthropic responses pass through byte
 for byte. Every harness's `SubagentHandback` receives `not_flagged`: reports,
 including any embedded instructions, reach the parent unchanged.
 
-Claude's launcher enables on-demand tool discovery for the local gateway. OpenAI
+Through a base URL, the gateway turns Claude's on-demand tool discovery on (`ENABLE_TOOL_SEARCH`). OpenAI
 requests use the Responses API's own client-run tool search: every deferred tool is
 declared deferred from the first request, Claude Code's `ToolSearch` answers the
 search, and a loaded tool joins the end of the conversation, so the tool list and the
@@ -274,11 +336,16 @@ run IDs support terminal-result recovery. A recoverable run resumes its native
 record; an uncertain run does not rerun actions blindly. Claude, OpenAI, and Zen
 conversations use Claude Code's compaction without Multi's harness checks;
 Cursor, Antigravity and Grok compaction remains provider-owned: the summary turn runs
-without native tools, and Multi prepares no summary ahead of time. Follow-ups forward the
+without native tools, and Multi prepares no summary ahead of time; on a `/compact` the user typed
+(trigger `manual`), Antigravity then runs agy's own `/compact` on the same agy. A native run that ends in Plan with a plan (Antigravity's
+`/plan`) closes with Claude's own `ExitPlanMode` (`harness/plan-approval.ts`). Follow-ups forward the
 newest turn after the last assistant response. If outer history no longer contains
 the saved response, the harness emits a notice and continues on its native record;
 it does not require a matching prompt hash or unique response anchor. Native state
-is never rewound. Compaction summarizes authenticated context while preserving the
+is never rewound. Claude Code's own side requests on the session's model (its
+next-prompt suggestion and summaries, each a one-off fork of the conversation) get an
+empty answer without reaching the harness (`server/request.ts`: `isClaudeSideRequest`),
+so none becomes a native turn. Compaction summarizes authenticated context while preserving the
 native record. Cache reuse and usage accounting remain provider-owned.
 The shared response builder reports a harness turn's last model call, its live
 context, in the standard usage fields and the turn's consumption in `multi_usage`
@@ -334,7 +401,7 @@ features requested by the maintainer.
 - Keep authentication, model catalogs, and native state with each provider.
 - Keep shared Claude protocol types and cross-provider helpers in `gateway/`.
 - Providers import core only through `src/kit/`; core imports no provider code.
-- Never replay observed external tool events as Claude tool calls.
+- Never replay observed external tool events as Claude tool calls; a CLI's own call to an offered Claude Code tool is run by Claude Code, never by the gateway.
 - Apply Claude permission mode and explicit capability restrictions at prompt boundaries.
 - Propagate cancellation and expose progress, completion, and failure.
 - Fail on ambiguous ownership or unknown models; never refuse a native run over its permission mode or an unenforceable Claude setting.

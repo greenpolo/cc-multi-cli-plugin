@@ -107,11 +107,11 @@ const adapter: ProviderAdapter = {
   },
   account: {
     verb: 'login',
-    run(args, { launcher }) {
+    run(args, { command }) {
       if (args.length) {
         throw new Error('Unsupported login arguments');
       }
-      return launcher('--cursor-login');
+      return command('--cursor-login');
     },
   },
 };

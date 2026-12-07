@@ -1,11 +1,12 @@
 // The contract between core and a provider folder. A provider's `src/adapter.ts` default-exports
-// a `ProviderAdapter`; the launcher loads it for every `provider.json` it finds, so adding or
+// a `ProviderAdapter`; core loads it for every `provider.json` it finds, so adding or
 // removing a provider touches that provider's folder and nothing in core.
 
 import { pathToFileURL } from 'node:url';
 import type { PreparedRequest, ProviderRequestInput } from '../direct/request.ts';
 import type { NativeHarness } from '../harness/native-harness.ts';
 import type { ProviderUsageReader } from '../mod/provider-usage.ts';
+import type { ProviderDoorHandler } from '../server/provider-door.ts';
 import type { WorkerPermissions } from './agent-definitions.ts';
 import { type ProviderManifest, providerDirectory, providerManifests } from './provider.ts';
 
@@ -41,27 +42,37 @@ export interface ConnectedProvider {
   /** `harness` providers: what runs a request, and the native tool names it can announce. */
   harness?: NativeHarness & { close(): Promise<void> };
   displayTools?: readonly string[];
+  /**
+   * `harness` providers: the CLI reaches the tool bridge (its config runs the relay), so
+   * its runs are offered Claude Code's own tools (`claude-tools/offer.ts`).
+   */
+  claudeTools?: boolean;
+  /**
+   * `harness` providers: the hosts whose requests Multi reads when it proxies the CLI,
+   * and what it does with them (`server/provider-door.ts`).
+   */
+  door?: ProviderDoorHandler;
   /** `direct` providers: turn one Claude request into the provider's own. */
   prepare?(input: ProviderRequestInput, model: string): PreparedRequest;
   /** `harness` providers: extra judgement of Claude's tool rules; throws to refuse. */
   checkRules?: (rules: string[] | undefined) => void;
   usage?: ProviderUsageReader;
-  /** Billed usage per native agent, for the usage pane; `scope` says what it covers. */
+  /** Billed usage per native agent, for receipts; `scope` says what it covers. */
   billed?: { scope: string; read(session: string): Promise<unknown> };
 }
 
-/** A launcher flag a provider owns, such as `--cursor-login`. */
+/** A command a provider owns, such as `--cursor-login` (`/multi-core:login`). */
 interface ProviderCommand {
   help: string;
   run(): Promise<void>;
 }
 
-/** What `multi login <provider>` or `multi connect <provider>` runs. */
+/** What `/multi-core:login <provider>` runs. */
 interface AccountTools {
   /** Run a command attached to the terminal; resolves with its exit code. */
   run(command: string, args: string[]): Promise<number>;
-  /** Run this launcher with one of the provider's own flags. */
-  launcher(flag: string): Promise<number>;
+  /** Run one of the provider's own commands. */
+  command(flag: string): Promise<number>;
 }
 
 export interface ProviderAdapter {

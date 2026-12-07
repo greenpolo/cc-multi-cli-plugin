@@ -1,15 +1,14 @@
 // Opt-in live test: uses existing Claude and Codex subscriptions.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { cursorModelOptions } from '../../plugins/multi-cursor/src/models.ts';
 import { MODELS } from '../../plugins/multi-openai/src/models.ts';
 import { removeTemporary } from '../temporary.ts';
 import { isolatedEnvironment } from './environment.ts';
+import { multiSpawn } from './session.ts';
 
 /** The Claude Code stream-json events this reproducer inspects. */
 interface ClaudeEvent {
@@ -32,7 +31,7 @@ interface TraceEvent {
 // `<provider> <model>`: OpenAI with an OpenAI model, or Cursor with a Cursor id. The worker is
 // Claude Code's general-purpose agent type on that model.
 const worker = process.argv[2] ?? 'OpenAI';
-const workerModel = process.argv[3] ?? (worker === 'Cursor' ? 'composer-2.5' : 'gpt-6-astra');
+const workerModel = process.argv[3] ?? (worker === 'Cursor' ? 'composer-2.5' : 'gpt-6.2-astra');
 const parent = process.argv[4] ?? 'sonnet';
 const cursor =
   worker === 'Cursor'
@@ -50,18 +49,12 @@ if (cursor) {
     'false',
   );
 }
-const launcher = fileURLToPath(
-  new URL('../../plugins/multi-core/src/launcher.ts', import.meta.url),
-);
 const cwd = await mkdtemp(path.join(os.tmpdir(), 'native-live-smoke-'));
 const nonce = randomBytes(6).toString('hex');
 await writeFile(path.join(cwd, 'fixture.txt'), `alpha ${nonce}\n`);
 try {
-  const child = spawn(
-    process.execPath,
+  const child = multiSpawn(
     [
-      launcher,
-      '--',
       '-p',
       `Delegate to the general-purpose agent type with model ${workerModel}: read fixture.txt, then use Edit to replace alpha with beta while preserving the remaining text. Have the worker report the exact resulting line. Wait for completion. Do not read or edit the file yourself.`,
       '--model',

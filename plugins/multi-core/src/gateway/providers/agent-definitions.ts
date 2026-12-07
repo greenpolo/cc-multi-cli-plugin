@@ -42,7 +42,8 @@ const BUILTIN_WORKERS: Readonly<Record<string, WorkerPermissions>> = {
 
 export interface PluginPermissionInventory {
   permissions: Record<string, WorkerPermissions>;
-  multiCoreEnabled: boolean;
+  /** The Multi provider plugins enabled here (`openai` for `multi-openai`); absent, unknown. */
+  providers?: string[];
 }
 
 export async function loadWorkerPermissions(
@@ -286,7 +287,7 @@ export async function pluginPermissions(
     throw new Error('Invalid Claude plugin inventory');
   }
   const permissions: Record<string, WorkerPermissions> = Object.create(null);
-  let multiCoreEnabled = false;
+  const providers = new Set<string>();
   for (const plugin of plugins) {
     if (!activePlugin(plugin, cwd)) {
       continue;
@@ -294,10 +295,13 @@ export async function pluginPermissions(
     if (typeof plugin.id !== 'string' || typeof plugin.installPath !== 'string') {
       throw new Error('Invalid enabled Claude plugin');
     }
-    multiCoreEnabled ||= plugin.id === 'multi-core@cc-multi-cli-plugin';
+    const provider = /^multi-([a-z]+)@cc-multi-cli-plugin$/.exec(plugin.id)?.[1];
+    if (provider !== undefined && provider !== 'core') {
+      providers.add(provider);
+    }
     Object.assign(permissions, await pluginAgents(plugin.installPath, plugin.id.split('@')[0]));
   }
-  return { permissions, multiCoreEnabled };
+  return { permissions, providers: [...providers] };
 }
 
 interface ListedPlugin {

@@ -21,6 +21,12 @@ export interface PermissionContext extends WorkerPermissions {
   cwd?: string;
   model?: string;
   compaction?: string;
+  /**
+   * True on a compaction the user asked for (`/compact`): the harness then also compacts its
+   * own context. Claude's automatic compaction never does, since it fires on Claude's
+   * timing, when the CLI's cache may long be cold.
+   */
+  nativeCompaction?: boolean;
 }
 
 /** A mode this gateway does not know is treated as Claude's default; a native run uses Bypass for it. */
@@ -51,11 +57,14 @@ export class PermissionModes {
    * main loop's boundary is applied by `resolve` and never written into its record,
    * so no worker inherits it; a worker's `previous` is what it ran under before.
    */
-  private readonly compactions = new Map<string, { id: string; previous?: PermissionContext }>();
+  private readonly compactions = new Map<
+    string,
+    { id: string; native?: boolean; previous?: PermissionContext }
+  >();
   private readonly sessions = new Map<string, PermissionContext>();
   private readonly workers = new Map<
     string,
-    WorkerPermissions & { cwd: string; compaction?: string }
+    WorkerPermissions & { cwd: string; compaction?: string; nativeCompaction?: boolean }
   >();
   /** Agent calls not yet started, oldest first: what each start inherits from its parent. */
   private readonly spawns = new Map<
@@ -127,12 +136,13 @@ export class PermissionModes {
   private recordWorker(
     session: string,
     agent: string,
-    context: WorkerPermissions & { cwd?: string; compaction?: string },
+    context: WorkerPermissions & { cwd?: string; compaction?: string; nativeCompaction?: boolean },
   ): void {
     remember(this.workers, JSON.stringify([session, agent]), {
       cwd: context.cwd ?? process.cwd(),
       model: context.model,
       compaction: context.compaction,
+      nativeCompaction: context.nativeCompaction,
       permissionMode: context.permissionMode,
       tools: context.tools?.slice(),
       disallowedTools: context.disallowedTools?.slice(),
@@ -253,25 +263,32 @@ export class PermissionModes {
     this.recordWorker(session, agent, { ...(spawn ?? this.catalogs.get(cwd)?.[type]), cwd });
   }
 
-  authorizeModCompaction(session: string, agent?: string): void {
+  /** `native`: the user asked for this compaction; see `nativeCompaction`. */
+  authorizeModCompaction(session: string, agent?: string, native = false): void {
     const current = this.resolveHarness(session, agent);
     const key = JSON.stringify([session, agent ?? 'main']);
     const id = randomUUID();
+    const nativeCompaction = native ? { native } : {};
     if (!agent) {
-      remember(this.compactions, key, { id });
+      remember(this.compactions, key, { id, ...nativeCompaction });
       return;
     }
     const previous = this.compactions.get(key)?.previous ?? current;
-    remember(this.compactions, key, { id, previous });
-    this.recordWorker(session, agent, { ...current, tools: [], compaction: id });
+    remember(this.compactions, key, { id, ...nativeCompaction, previous });
+    this.recordWorker(session, agent, {
+      ...current,
+      tools: [],
+      compaction: id,
+      ...(native ? { nativeCompaction: true } : {}),
+    });
   }
 
   /** Arm a tool-free boundary when SessionStart restored no prompt snapshot. */
-  authorizeRestoredModCompaction(session: string): void {
+  authorizeRestoredModCompaction(session: string, native = false): void {
     if (!this.sessions.has(session)) {
       this.recordSession(session, { permissionMode: 'default', tools: [], disallowedTools: [] });
     }
-    this.authorizeModCompaction(session);
+    this.authorizeModCompaction(session, undefined, native);
   }
 
   /** The compaction turn ended, successfully or not: the scope runs under its own policy again. */
@@ -321,7 +338,11 @@ export class PermissionModes {
     if (!agent) {
       const armed = this.compactions.get(JSON.stringify([session, 'main']));
       const context = structuredClone(held);
-      return armed ? { ...context, tools: [], compaction: armed.id } : context;
+      if (!armed) {
+        return context;
+      }
+      const native = armed.native ? { nativeCompaction: true } : {};
+      return { ...context, tools: [], compaction: armed.id, ...native };
     }
     const worker = this.workers.get(JSON.stringify([session, agent]));
     if (!worker) {

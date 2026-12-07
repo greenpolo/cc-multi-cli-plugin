@@ -71,7 +71,7 @@ async function probe(system: string, prompt: string) {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-multi-gateway-token': 'instructions-probe' },
     body: JSON.stringify({
-      model: 'multi/openai/gpt-6-astra',
+      model: 'multi/openai/gpt-6.2-astra',
       output_config: { effort: 'low' },
       system,
       messages: [{ role: 'user', content: prompt }],
