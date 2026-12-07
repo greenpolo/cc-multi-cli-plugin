@@ -58,7 +58,6 @@ type PromptEvent = {
   session_id: string;
   cwd: string;
   permission_mode?: string;
-  prompt?: string;
 };
 
 // Claude Code 2.1.272 loads exactly one entry from hooks.json `modules`; compose here.
@@ -91,7 +90,12 @@ export const register: Register = (on, options) => {
   });
   on('classic.UserPromptSubmit', async ($, event, next) => {
     await recordSnapshot($, event);
-    await warnUnsupported($, event);
+    return next(event);
+  });
+  // Every slash command, built-ins included (they fire no prompt hook): one that does
+  // nothing on the main Multi model still runs, with one line that says so.
+  on('command.run', async ($, event, next) => {
+    await warnUnsupported($, event.command);
     return next(event);
   });
   on('classic.SessionStart', async ($, event, next) => {
@@ -306,10 +310,10 @@ async function recordSnapshot($: EngineInterface, event: PromptEvent) {
   }
 }
 
-/** One line when the prompt types a Claude Code command the main model cannot honor. */
-async function warnUnsupported($: EngineInterface, event: PromptEvent) {
+/** One line when the person runs a Claude Code command the main model cannot honor. */
+async function warnUnsupported($: EngineInterface, command: string) {
   const model = await $.session.model();
-  const notice = unsupportedNotice(event.prompt, model, modelProviderLabel(model) ?? 'this model');
+  const notice = unsupportedNotice(command, model, modelProviderLabel(model) ?? 'this model');
   if (notice) {
     $.ui.toast(noticeText(notice));
   }

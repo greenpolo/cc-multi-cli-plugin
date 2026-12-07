@@ -29,25 +29,20 @@ const UNSUPPORTED: ReadonlyArray<{
   },
 ];
 
-/** The command a prompt starts with, without its slash: `/fast on` is `fast`. */
-function commandOf(prompt: string): string | undefined {
-  return /^\s*\/([A-Za-z][\w:-]*)(?:\s|$)/.exec(prompt)?.[1]?.toLowerCase();
-}
-
 /**
- * The notice for a prompt that types a command the main model cannot honor, else
- * undefined. `label` names the model's provider as people know it (`Antigravity`).
+ * The notice for a command (its name without the slash, as `command.run` names it) the
+ * main model cannot honor, else undefined. `label` names the model's provider as people
+ * know it (`Antigravity`).
  */
 export function unsupportedNotice(
-  prompt: unknown,
+  command: string,
   model: string | undefined,
   label: string,
 ): string | undefined {
-  if (typeof prompt !== 'string' || !isMultiModel(model)) {
+  if (!isMultiModel(model)) {
     return undefined;
   }
-  const command = commandOf(prompt);
-  const entry = UNSUPPORTED.find((item) => item.command === command);
+  const entry = UNSUPPORTED.find((item) => item.command === command.toLowerCase());
   if (!entry || (entry.scope === 'harness' && !isHarnessModel(model))) {
     return undefined;
   }
