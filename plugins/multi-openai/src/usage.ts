@@ -77,7 +77,7 @@ export async function readCodexUsage(
   send({
     id: 1,
     method: 'initialize',
-    params: { clientInfo: { name: 'cc_multi_usage', version: '0.4.5' } },
+    params: { clientInfo: { name: 'cc_multi_usage', version: '0.5.0' } },
   });
   try {
     return await quotaResponse(lines, send, () => {
