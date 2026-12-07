@@ -63,10 +63,12 @@ changes to those boundaries need corresponding implementation and verification.
 - A native run opens with a notice only where it differs from Claude (Plan limits, a mode
   or rule it cannot carry); a run that behaves as Claude would says nothing.
 - Never replay external tool events as executable Claude tools. The only tool uses a
-  native run adds are its harness's calls to Claude Code's subagent tools (`claude-tools/`:
-  `Agent`, `SendMessage`, `TaskStop`), made for the CLI's own subagent tools: Claude Code
-  runs them and the answer returns to the harness. A CLI's own subagent tools stay its own;
-  Claude Code's agents reach it as its own subagent types (Antigravity's stand-ins).
+  native run adds are its harness's calls to Claude Code tools that carry out one of the
+  CLI's own (`claude-tools/`: `Agent`, `SendMessage`, `TaskStop` for its subagent tools,
+  `AskUserQuestion` for its question box, `ScheduleWakeup` and `CronCreate` for its timers),
+  each only where Claude Code offers it: Claude Code runs them and the answer returns to the
+  harness. A CLI's own subagent tools stay its own; Claude Code's agents reach it as its own
+  subagent types (Antigravity's stand-ins).
 - Native state is never rewound, and uncertain actions are never rerun blindly.
 - A native CLI keeps its own MCP servers, subagents and tools; none is hard-blocked. Outside Plan they follow Claude's deny rules and explicit tool lists. Claude's plugins are never copied into a CLI. Grok verifies the toolset the CLI announces.
 - New bridges isolate session, worker, provider, and workspace state.
@@ -104,6 +106,7 @@ the provider is signed in. For Claude Mods hook or surface changes, also run
 | `npm run test:live:antigravity-agent` | A custom agent's body replaces agy's system prompt | `agy` login |
 | `npm run test:live:antigravity-stream` | One agy kept open per conversation: per-turn rules without a restart, `/compact` mid-conversation, a stopped turn, and resume in a new agy | `agy` login |
 | `npm run test:live:antigravity-plan` | Plan through agy's `/plan` delivered as Claude's `ExitPlanMode`, the approved build, and Claude's `/compact` running agy's `/compact` | `agy` login |
+| `npm run test:live:antigravity-translations` | agy's question box and timer carried out by Claude Code's AskUserQuestion and ScheduleWakeup, `/btw` answered outside the conversation, and a Claude skill read from its file | `agy` login |
 | `npm run test:live:streaming` | An Antigravity run reaches Claude Code step by step as it happens (`--worker`: a worker's last message reaches its parent) | `agy` login (`--worker`: also Claude) |
 | `npm run test:live:claude-tools` | The streaming check plus a Gemini main agent starting, messaging and killing Claude subagents with agy's own subagent tools (`--subagent`, `--subagent-steer`, `--subagent-kill`; add `-- --long` for a subagent that runs past agy's 10-minute limit on a silent model call) | `agy` and Claude login |
 | `npm run test:live:antigravity-queue` | agy alone: whether a line written to a running stream-json agy reaches that turn, with and without `queuedMessages: send-immediately` (on 1.5.23 it waits for the turn to end) | `agy` login |

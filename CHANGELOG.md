@@ -8,6 +8,15 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 
 Multi starts with plain `claude`: install the plugins, run `/reload-plugins`, and it works. The `claude-multi` launcher is gone.
 
+- **Gemini's own question box, timers, `/btw` and skills work as Claude's do.** With an
+  Antigravity model as the main agent, agy's `ask_question` shows in Claude's own question
+  box (interactive sessions) and Gemini gets your answer; agy's `schedule` becomes Claude
+  Code's own wake-up or cron job (so `/loop` works and the turn no longer hangs until the
+  timer fires); `/btw` is answered from the conversation without joining it; and Claude
+  Code's skills are listed with their files, which Gemini reads where they are.
+- **Claude Code commands that do nothing on a Multi model say so.** `/fast` and `/advisor`
+  on any Multi model, and `/output-style` on Gemini, Cursor or Grok, show a one-line notice.
+
 - **`/quota` shows the quota of the model you are using.** With a Gemini model as the
   main agent, `/quota` answers as agy's own `/quota` does: Gemini and Claude/GPT quota
   groups, the percent left in each window, reset times in local time, and AI credits.
