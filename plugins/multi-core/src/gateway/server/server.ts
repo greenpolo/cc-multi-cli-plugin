@@ -93,6 +93,7 @@ import {
   carriesGatewayToken,
   externalModel,
   header,
+  isClaudeSideRequest,
   type ProviderRequest,
   providerSignal,
   readRequest,
@@ -278,8 +279,9 @@ export function createNativeGateway({
       });
       return res.end(JSON.stringify({ input_tokens: inputTokens }));
     }
-    if (isSideQuestion(body)) {
-      return answerSideQuestion(exchange, provider, bridge);
+    const aside = answerAside(exchange, provider, bridge);
+    if (aside) {
+      return aside;
     }
     const deliverHandback = handbackOffered(exchange.parsed as MessagesRequest);
     // A retry that differs only by a fresh system reminder is the same request.
@@ -485,6 +487,16 @@ export function createNativeGateway({
     }
     await serveReply(exchange, result);
   }
+  /** Claude Code's requests beside the conversation, which never become its next turn. */
+  function answerAside(exchange: ProviderRequest, provider: string, bridge: NativeHarness) {
+    if (isClaudeSideRequest(exchange.req, exchange.body)) {
+      return answerSideRequest(exchange);
+    }
+    if (isSideQuestion(exchange.body)) {
+      return answerSideQuestion(exchange, provider, bridge);
+    }
+    return undefined;
+  }
   /**
    * Claude Code's `/btw` on a native model: the harness answers it outside the native
    * conversation, with no tools, as Claude answers it in a fork; a harness that cannot says
@@ -520,6 +532,29 @@ export function createNativeGateway({
       exchange.emit('content_block_start', { index: 0, content_block: { type: 'text', text: '' } });
       exchange.emit('content_block_delta', { index: 0, delta: { type: 'text_delta', text } });
       exchange.emit('content_block_stop', { index: 0 });
+    }
+    await serveReply(exchange, result);
+  }
+  /**
+   * Claude Code's next-prompt suggestion or summary on a native model gets an empty
+   * answer, as when Claude has nothing to suggest: run in the native conversation it
+   * would become that conversation's next turn (and spend the CLI's quota), and the
+   * real next turn would then find its own last answer missing from the history.
+   */
+  async function answerSideRequest(exchange: ProviderRequest) {
+    const result: MessagesResponse = {
+      id: `msg_${randomUUID()}`,
+      type: 'message',
+      role: 'assistant',
+      model: exchange.body.model ?? '',
+      content: [],
+      stop_reason: 'end_turn',
+      stop_sequence: null,
+      usage: { input_tokens: 0, output_tokens: 0 },
+    };
+    if (exchange.body.stream) {
+      exchange.startStream();
+      exchange.emit('message_start', { message: { ...result, stop_reason: null } });
     }
     await serveReply(exchange, result);
   }

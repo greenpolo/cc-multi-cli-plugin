@@ -17,6 +17,10 @@ export function gatewayEnvironment(
     ...rememberOriginalEnvironment(origin),
     ...(frontDoor ? frontDoorTransport(origin, gatewayUrl) : baseUrlTransport(origin, gatewayUrl)),
     CLAUDE_ENV_FILE: commandEnvFile,
+    // Claude Code then names each request's class in a header, so the gateway can tell its
+    // side requests (the next-prompt suggestion, summaries) from a turn of the conversation
+    // (server/request.ts: isClaudeSideRequest). A first-party session sends them anyway.
+    CLAUDE_CODE_GATEWAY_HINT_HEADERS: origin.CLAUDE_CODE_GATEWAY_HINT_HEADERS ?? '1',
     MULTI_GATEWAY_TOKEN: token,
     MULTI_MOD_GATEWAY_URL: gatewayUrl,
     ANTHROPIC_CUSTOM_HEADERS: [origin.ANTHROPIC_CUSTOM_HEADERS, `x-multi-gateway-token: ${token}`]

@@ -345,7 +345,10 @@ without native tools, and Multi prepares no summary ahead of time; on a `/compac
 newest turn after the last assistant response. If outer history no longer contains
 the saved response, the harness emits a notice and continues on its native record;
 it does not require a matching prompt hash or unique response anchor. Native state
-is never rewound. Compaction summarizes authenticated context while preserving the
+is never rewound. Claude Code's own side requests on the session's model (its
+next-prompt suggestion and summaries, each a one-off fork of the conversation) get an
+empty answer without reaching the harness (`server/request.ts`: `isClaudeSideRequest`),
+so none becomes a native turn. Compaction summarizes authenticated context while preserving the
 native record. Cache reuse and usage accounting remain provider-owned.
 The shared response builder reports a harness turn's last model call, its live
 context, in the standard usage fields and the turn's consumption in `multi_usage`
