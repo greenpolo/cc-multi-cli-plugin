@@ -4,9 +4,9 @@ Entries record changes when they were made, including superseded decisions.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 [README.md](README.md) for current capabilities.
 
-## Unreleased
+## 0.5.0 — 2026-12-07
 
-Multi starts with plain `claude`: install the plugins, run `/reload-plugins`, and it works. The `claude-multi` launcher is gone.
+Multi runs from plain claude; Gemini as main agent with native plan, compaction, streaming and Claude subagents
 
 - **No more false "Outer history changed" notice on a CLI model.** After each turn
   Claude Code quietly asks the model to suggest your next prompt (the grey suggestion
