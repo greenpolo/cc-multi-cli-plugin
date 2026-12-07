@@ -88,6 +88,7 @@ import {
   carriesGatewayToken,
   externalModel,
   header,
+  isClaudeSideRequest,
   type ProviderRequest,
   providerSignal,
   readRequest,
@@ -271,6 +272,9 @@ export function createNativeGateway({
         'x-multi-token-count': 'estimate',
       });
       return res.end(JSON.stringify({ input_tokens: inputTokens }));
+    }
+    if (isClaudeSideRequest(exchange.req, body)) {
+      return answerSideRequest(exchange);
     }
     const deliverHandback = handbackOffered(exchange.parsed as MessagesRequest);
     // A retry that differs only by a fresh system reminder is the same request.
@@ -471,6 +475,29 @@ export function createNativeGateway({
       if (deliverHandback) {
         emitHandback(emit, result);
       }
+    }
+    await serveReply(exchange, result);
+  }
+  /**
+   * Claude Code's next-prompt suggestion or summary on a native model gets an empty
+   * answer, as when Claude has nothing to suggest: run in the native conversation it
+   * would become that conversation's next turn (and spend the CLI's quota), and the
+   * real next turn would then find its own last answer missing from the history.
+   */
+  async function answerSideRequest(exchange: ProviderRequest) {
+    const result: MessagesResponse = {
+      id: `msg_${randomUUID()}`,
+      type: 'message',
+      role: 'assistant',
+      model: exchange.body.model ?? '',
+      content: [],
+      stop_reason: 'end_turn',
+      stop_sequence: null,
+      usage: { input_tokens: 0, output_tokens: 0 },
+    };
+    if (exchange.body.stream) {
+      exchange.startStream();
+      exchange.emit('message_start', { message: { ...result, stop_reason: null } });
     }
     await serveReply(exchange, result);
   }

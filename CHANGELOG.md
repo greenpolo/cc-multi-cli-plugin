@@ -8,6 +8,14 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 
 Multi starts with plain `claude`: install the plugins, run `/reload-plugins`, and it works. The `claude-multi` launcher is gone.
 
+- **No more false "Outer history changed" notice on a CLI model.** After each turn
+  Claude Code quietly asks the model to suggest your next prompt (the grey suggestion
+  in the input box), and it can ask for short summaries. Multi ran these inside the
+  CLI's own conversation as if you had typed them: each spent quota, left a stray turn
+  in the CLI's record, and made the next real turn warn that the history had changed.
+  They now get an empty answer without reaching the CLI, so Claude Code shows no
+  suggestion on a Cursor, Antigravity or Grok model.
+
 - **`/quota` shows the quota of the model you are using.** With a Gemini model as the
   main agent, `/quota` answers as agy's own `/quota` does: Gemini and Claude/GPT quota
   groups, the percent left in each window, reset times in local time, and AI credits.
