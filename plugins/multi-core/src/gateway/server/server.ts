@@ -4,7 +4,12 @@ import http from 'node:http';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { promptBesideNotices, requestNotices, type TaskNotice } from '../claude-tools/notices.ts';
-import { agentTypes, HARNESS_TOOLS, newToolCallId } from '../claude-tools/offer.ts';
+import {
+  agentTypes,
+  HARNESS_TOOLS,
+  newToolCallId,
+  offeredToolNames,
+} from '../claude-tools/offer.ts';
 import type { PreparedRequest } from '../direct/request.ts';
 import { UpstreamFailure } from '../direct/request.ts';
 import { forAnthropic } from '../direct/responses.ts';
@@ -99,6 +104,7 @@ import {
   unavailable,
   validateHarness,
 } from './request.ts';
+import { isSideQuestion } from './side-question.ts';
 import { type StepRun, StepRuns } from './steps.ts';
 import { verdictsFor } from './verdicts.ts';
 
@@ -273,8 +279,9 @@ export function createNativeGateway({
       });
       return res.end(JSON.stringify({ input_tokens: inputTokens }));
     }
-    if (isClaudeSideRequest(exchange.req, body)) {
-      return answerSideRequest(exchange);
+    const aside = answerAside(exchange, provider, bridge);
+    if (aside) {
+      return aside;
     }
     const deliverHandback = handbackOffered(exchange.parsed as MessagesRequest);
     // A retry that differs only by a fresh system reminder is the same request.
@@ -361,6 +368,7 @@ export function createNativeGateway({
       return undefined;
     }
     const remember = workerModels.remember(exchange.identity.session);
+    const offered = offeredToolNames(exchange.body);
     return {
       call: (name: string, input: Record<string, unknown>) => {
         if (!HARNESS_TOOLS.includes(name)) {
@@ -372,6 +380,7 @@ export function createNativeGateway({
         return run.call(block);
       },
       agentTypes: agentTypes(exchange.body),
+      offers: (name: string) => HARNESS_TOOLS.includes(name) && offered.has(name),
     };
   }
 
@@ -475,6 +484,54 @@ export function createNativeGateway({
       if (deliverHandback) {
         emitHandback(emit, result);
       }
+    }
+    await serveReply(exchange, result);
+  }
+  /** Claude Code's requests beside the conversation, which never become its next turn. */
+  function answerAside(exchange: ProviderRequest, provider: string, bridge: NativeHarness) {
+    if (isClaudeSideRequest(exchange.req, exchange.body)) {
+      return answerSideRequest(exchange);
+    }
+    if (isSideQuestion(exchange.body)) {
+      return answerSideQuestion(exchange, provider, bridge);
+    }
+    return undefined;
+  }
+  /**
+   * Claude Code's `/btw` on a native model: the harness answers it outside the native
+   * conversation, with no tools, as Claude answers it in a fork; a harness that cannot says
+   * so in the answer. It never becomes the conversation's next turn.
+   */
+  async function answerSideQuestion(
+    exchange: ProviderRequest,
+    provider: string,
+    bridge: NativeHarness,
+  ) {
+    const label = providerManifest(provider)?.label ?? provider;
+    let text: string;
+    try {
+      text = bridge.sideQuestion
+        ? await bridge.sideQuestion(exchange.body, exchange.signal, exchange.permissionContext?.cwd)
+        : `Side questions are not present in ${label}.`;
+    } catch (error) {
+      text = `${label} could not answer the side question: ${reason(error)}`;
+    }
+    const result: MessagesResponse = {
+      id: `msg_${randomUUID()}`,
+      type: 'message',
+      role: 'assistant',
+      model: exchange.body.model ?? '',
+      content: [{ type: 'text', text }],
+      stop_reason: 'end_turn',
+      stop_sequence: null,
+      usage: { input_tokens: 0, output_tokens: 0 },
+    };
+    if (exchange.body.stream) {
+      exchange.startStream();
+      exchange.emit('message_start', { message: { ...result, content: [], stop_reason: null } });
+      exchange.emit('content_block_start', { index: 0, content_block: { type: 'text', text: '' } });
+      exchange.emit('content_block_delta', { index: 0, delta: { type: 'text_delta', text } });
+      exchange.emit('content_block_stop', { index: 0 });
     }
     await serveReply(exchange, result);
   }

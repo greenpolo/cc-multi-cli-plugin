@@ -143,6 +143,8 @@ const PLAN_READ_ONLY = [
   // Plan reads pages as text; driving a browser can submit forms and run scripts.
   'read_url_content',
   ...TOOL_MAP.WebSearch,
+  // A question to the person changes nothing, as Claude's Plan admits AskUserQuestion.
+  'ask_question',
 ];
 
 /** Control tools agy needs to finish a turn; they act on nothing outside the conversation. */

@@ -47,7 +47,7 @@ Inside core, `src/gateway/` groups its files by job:
 | `providers/` | Provider manifests and adapters, agent definitions and the worker model catalog, and the permission record and settings readers. |
 | `direct/` | Translation for providers whose models Claude Code drives (Responses, conversation, tools, token estimates). |
 | `harness/` | The shared runtime of the CLI and SDK harnesses: session store, exchanges, process runner, progress, responses, notices. |
-| `claude-tools/` | Claude Code's Agent, SendMessage and TaskStop as a harness calls them for its CLI, and the `<task-notification>` reader. |
+| `claude-tools/` | The Claude Code tools a harness calls for its CLI (Agent, SendMessage, TaskStop, AskUserQuestion, ScheduleWakeup, CronCreate), and the `<task-notification>` reader. |
 | `util/` | Helpers with no Multi logic in them. |
 
 ```text
@@ -183,7 +183,10 @@ agent type is an agy agent, `claude-<type>` (a "stand-in", `multi-antigravity/sr
    without a key is the front door's. The CLI stays signed in to its own service and the
    gateway never reads its credentials.
 2. **Harness tools** (`claude-tools/offer.ts`). When Claude Code sends its Agent tool, the
-   harness may call `Agent`, `SendMessage` and `TaskStop` in process (`OfferedTools.call`).
+   harness may call `Agent`, `SendMessage` and `TaskStop` in process (`OfferedTools.call`),
+   and `AskUserQuestion`, `ScheduleWakeup` and `CronCreate` where Claude Code offers them
+   (`OfferedTools.offers`), each for one of the CLI's own tools (agy: `ask_question`,
+   `schedule`, through its hooks and `multi-antigravity/src/claude-calls.ts`).
    A call is not run by the gateway: `StepRun.call` writes a real tool use into the run's
    reply and ends the step, Claude Code runs it as its own (its row, permission prompt,
    hooks and transcript), and the answer returns to the harness when the request that

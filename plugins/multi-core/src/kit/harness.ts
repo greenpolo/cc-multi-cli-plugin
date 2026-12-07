@@ -43,6 +43,7 @@ export {
   readJson,
   textContentBlock,
 } from '../gateway/harness/session.ts';
+export { withClaudeSkillFiles } from '../gateway/harness/skills.ts';
 export type { DerivedMirror } from '../gateway/mod/display-rows.ts';
 export type {
   DoorAccess,

@@ -26,6 +26,12 @@ export interface NativeHarness {
     door?: DoorAccess,
   ): Promise<MessagesResponse>;
   /**
+   * Answers Claude Code's `/btw` side question (`server/side-question.ts`) from the
+   * conversation it carries, outside the scope's native conversation, with no tools: the
+   * question and its answer never join that conversation.
+   */
+  sideQuestion?(body: MessagesRequest, signal: AbortSignal, cwd?: string): Promise<string>;
+  /**
    * The scope's last reply as its durable native session record holds it, read
    * without running anything, so a reply's deferred answer survives a restart.
    */

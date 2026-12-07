@@ -83,6 +83,8 @@ export class AntigravityProcess {
   /** Messages for the running turn (`inbox.ts`), which Multi's PreInvocation hook hands to agy's model. */
   private readonly inbox: string;
   private inboxWrites: Promise<void> = Promise.resolve();
+  /** Calls agy's hooks make to Claude Code while a turn runs (`claude-calls.ts`). */
+  readonly calls: string;
   private readonly child: ChildProcess;
   /** Its way through the provider door, when it has stand-ins. */
   readonly door: DoorKey | undefined;
@@ -117,12 +119,14 @@ export class AntigravityProcess {
     this.platform = options.platform ?? process.platform;
     this.policyFile = options.policyFile;
     this.inbox = inboxOf(options.policyFile);
+    this.calls = options.policyFile.replace(/\.json$/, '.calls');
     this.door = options.door?.key;
     this.caFile = options.door?.caFile;
     const env = antigravityEnvironment({
       ...options.env,
       MULTI_ANTIGRAVITY_POLICY: options.policyFile,
       MULTI_ANTIGRAVITY_INBOX: this.inbox,
+      MULTI_ANTIGRAVITY_CALLS: this.calls,
       // agy's own calls go through the gateway, which passes Gemini's on untouched.
       ...(options.door
         ? {
@@ -309,7 +313,7 @@ export class AntigravityProcess {
     }
     this.door?.release();
     await Promise.all(
-      [this.policyFile, this.inbox, this.caFile]
+      [this.policyFile, this.inbox, this.calls, this.caFile]
         .flatMap((file) => (file ? [file] : []))
         .map((file) =>
           rm(file, { force: true, recursive: true }).catch(() => {
