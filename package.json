@@ -23,6 +23,7 @@
     "test:live:claude-tools": "node test/live/native-streaming.ts --subagent --subagent-steer --subagent-kill",
     "test:live:steering": "node test/live/native-streaming.ts --steer",
     "test:live:antigravity-queue": "node test/live/native-antigravity-queue.ts",
+    "test:live:side-requests": "node test/live/native-side-requests.ts",
     "test:live:grok": "node test/live/native-grok.ts",
     "test:live:session": "node test/live/native-session.ts",
     "test:live:desktop": "node test/live/native-session.ts --desktop",
