@@ -61,6 +61,7 @@ export function antigravitySettingsFile(options: AntigravityPathOptions = {}): s
 function antigravityHookDefinition(platform: NodeJS.Platform = process.platform) {
   const command = hookCommand(new URL('./permission-hook.ts', import.meta.url), platform);
   const inbox = hookCommand(new URL('./inbox-hook.ts', import.meta.url), platform);
+  const question = hookCommand(new URL('./question-hook.ts', import.meta.url), platform);
   return {
     PreToolUse: [
       {
@@ -72,7 +73,25 @@ function antigravityHookDefinition(platform: NodeJS.Platform = process.platform)
               platform === 'win32'
                 ? command
                 : `if [ -n "\${MULTI_ANTIGRAVITY_POLICY+x}\${MULTI_ANTIGRAVITY_DENY+x}" ]; then ${command}; fi`,
-            timeout: 10,
+            // A `schedule` call waits here while Claude Code sets the timer (claude-calls.ts).
+            timeout: 60,
+          },
+        ],
+      },
+    ],
+    // agy answers its own question box at once in the background; this one waits for the
+    // person's answer in Claude's (`question-hook.ts`), up to six hours.
+    PostToolUse: [
+      {
+        matcher: 'ask_question',
+        hooks: [
+          {
+            type: 'command',
+            command:
+              platform === 'win32'
+                ? question
+                : `if [ -n "\${MULTI_ANTIGRAVITY_CALLS+x}" ]; then ${question}; fi`,
+            timeout: 6 * 60 * 60,
           },
         ],
       },

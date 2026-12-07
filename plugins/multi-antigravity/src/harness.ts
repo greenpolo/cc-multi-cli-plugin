@@ -33,6 +33,7 @@ import {
 } from '../../multi-core/src/kit/harness.ts';
 import { isRecord, settleOrAbort } from '../../multi-core/src/kit/util.ts';
 import { antigravityAgentsDirectory, ensureAntigravityAgent } from './agents.ts';
+import { serveClaudeCalls } from './claude-calls.ts';
 import type {
   AntigravityResult,
   AntigravityRunResult,
@@ -68,6 +69,8 @@ export type ObserveAntigravityTurn = (
 
 const PROVIDER = 'antigravity';
 const TAG = 'Antigravity';
+/** Claude Code tools that carry out agy's own question box and timers. */
+const CLAUDE_CALL_TOOLS = ['AskUserQuestion', 'ScheduleWakeup', 'CronCreate'];
 const SESSION_VERSION = 2;
 
 type Saved = HarnessSessionBase & {
@@ -357,6 +360,7 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
       const mailbox = context.compaction === undefined ? turn.mailbox : undefined;
       mailbox?.open((text) => agy.post(text));
       standIns?.bind(standInTurn);
+      const stopCalls = this.serveCalls(agy, turn);
       try {
         outcome = await settleOrAbort(
           agy.run({
@@ -381,6 +385,7 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
           });
         }
       } finally {
+        stopCalls();
         standIns?.bind(undefined);
         mailbox?.close();
         this.processes.release(agy, { failed });
@@ -631,6 +636,32 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
     }
     const { names, digest } = await ensureStandIns(types, this.agentsDirectory);
     return { call, mailbox, types: names, digest };
+  }
+
+  /**
+   * agy's own question box and timers, carried out by Claude Code's while the turn runs
+   * (`claude-calls.ts`): only the tools Claude Code offers this request, and none to a
+   * compaction turn. Returns what stops serving them.
+   */
+  private serveCalls(agy: AntigravityProcess, turn: CliTurn<AntigravityModel>): () => void {
+    const tools = turn.tools;
+    const offered = CLAUDE_CALL_TOOLS.filter((name) => tools?.offers(name));
+    if (!tools || !offered.length || turn.context.compaction !== undefined) {
+      return () => undefined;
+    }
+    const controller = new AbortController();
+    void serveClaudeCalls(
+      agy.calls,
+      offered,
+      (request) =>
+        offered.includes(request.tool)
+          ? tools.call(request.tool, request.input)
+          : Promise.reject(new Error(`Claude Code offers no tool named ${request.tool} here.`)),
+      controller.signal,
+    ).catch(() => {
+      // Calls that cannot be served leave agy's own tools to answer.
+    });
+    return () => controller.abort();
   }
 
   /** The stand-ins of an agy behind the door, kept for as long as that agy runs. */

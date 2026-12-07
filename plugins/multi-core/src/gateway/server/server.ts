@@ -4,7 +4,12 @@ import http from 'node:http';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { promptBesideNotices, requestNotices, type TaskNotice } from '../claude-tools/notices.ts';
-import { agentTypes, HARNESS_TOOLS, newToolCallId } from '../claude-tools/offer.ts';
+import {
+  agentTypes,
+  HARNESS_TOOLS,
+  newToolCallId,
+  offeredToolNames,
+} from '../claude-tools/offer.ts';
 import type { PreparedRequest } from '../direct/request.ts';
 import { UpstreamFailure } from '../direct/request.ts';
 import { forAnthropic } from '../direct/responses.ts';
@@ -357,6 +362,7 @@ export function createNativeGateway({
       return undefined;
     }
     const remember = workerModels.remember(exchange.identity.session);
+    const offered = offeredToolNames(exchange.body);
     return {
       call: (name: string, input: Record<string, unknown>) => {
         if (!HARNESS_TOOLS.includes(name)) {
@@ -368,6 +374,7 @@ export function createNativeGateway({
         return run.call(block);
       },
       agentTypes: agentTypes(exchange.body),
+      offers: (name: string) => HARNESS_TOOLS.includes(name) && offered.has(name),
     };
   }
 
