@@ -4,9 +4,9 @@ Entries record changes when they were made, including superseded decisions.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 [README.md](README.md) for current capabilities.
 
-## Unreleased
+## 0.5.0 — 2026-12-07
 
-Multi starts with plain `claude`: install the plugins, run `/reload-plugins`, and it works. The `claude-multi` launcher is gone.
+Multi runs from plain claude; Gemini as main agent with native plan, compaction, streaming and Claude subagents
 
 - **Gemini's own question box, timers, `/btw` and skills work as Claude's do.** With an
   Antigravity model as the main agent, agy's `ask_question` shows in Claude's own question
