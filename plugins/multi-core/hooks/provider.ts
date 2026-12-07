@@ -20,6 +20,11 @@ export function providerLabel(name: string): string | undefined {
   return Object.hasOwn(PROVIDERS, name) ? PROVIDERS[name]?.label : undefined;
 }
 
+/** The display name of a Multi model's provider (`Antigravity`), else undefined. */
+export function modelProviderLabel(model: string | undefined): string | undefined {
+  return providerOf(model)?.label;
+}
+
 /**
  * The provider a worker type Multi once registered belongs to: its provider's label
  * (`Cursor`), or before 0.5 `multi-cursor`. Multi registers no agent types now; a
