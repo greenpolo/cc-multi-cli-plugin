@@ -4,9 +4,7 @@ Entries record changes when they were made, including superseded decisions.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 [README.md](README.md) for current capabilities.
 
-## 0.5.0 — 2026-12-07
-
-Multi runs from plain claude; Gemini as main agent with native plan, compaction, streaming and Claude subagents
+## Unreleased
 
 - **Gemini's own question box, timers, `/btw` and skills work as Claude's do.** With an
   Antigravity model as the main agent, agy's `ask_question` shows in Claude's own question
@@ -16,6 +14,11 @@ Multi runs from plain claude; Gemini as main agent with native plan, compaction,
   Code's skills are listed with their files, which Gemini reads where they are.
 - **Claude Code commands that do nothing on a Multi model say so.** `/fast` and `/advisor`
   on any Multi model, and `/output-style` on Gemini, Cursor or Grok, show a one-line notice.
+
+## 0.5.0 — 2026-12-07
+
+Multi runs from plain claude; Gemini as main agent with native plan, compaction, streaming and Claude subagents
+
 - **No more false "Outer history changed" notice on a CLI model.** After each turn
   Claude Code quietly asks the model to suggest your next prompt (the grey suggestion
   in the input box), and it can ask for short summaries. Multi ran these inside the
