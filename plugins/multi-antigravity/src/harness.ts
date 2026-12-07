@@ -29,6 +29,7 @@ import {
   safeText,
   stderrDiagnostics,
   terminalSuffix,
+  withClaudeSkillFiles,
   writeNotices,
 } from '../../multi-core/src/kit/harness.ts';
 import { isRecord, settleOrAbort } from '../../multi-core/src/kit/util.ts';
@@ -282,6 +283,8 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
         ...customAgent(context),
         plan,
       });
+      // Claude Code's skills, as agy uses its own: by reading each one's file where it is.
+      prepared.prompt = await withClaudeSkillFiles(prepared.prompt, cwd);
       const standInTurn = await this.standInTurn(turn, plan);
       // A custom Claude agent's body replaces agy's own system prompt, as it replaces Claude's.
       const agent =
