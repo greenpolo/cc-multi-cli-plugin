@@ -103,6 +103,7 @@ import {
   unavailable,
   validateHarness,
 } from './request.ts';
+import { isSideQuestion } from './side-question.ts';
 import { type StepRun, StepRuns } from './steps.ts';
 import { verdictsFor } from './verdicts.ts';
 
@@ -276,6 +277,9 @@ export function createNativeGateway({
         'x-multi-token-count': 'estimate',
       });
       return res.end(JSON.stringify({ input_tokens: inputTokens }));
+    }
+    if (isSideQuestion(body)) {
+      return answerSideQuestion(exchange, provider, bridge);
     }
     const deliverHandback = handbackOffered(exchange.parsed as MessagesRequest);
     // A retry that differs only by a fresh system reminder is the same request.
@@ -478,6 +482,44 @@ export function createNativeGateway({
       if (deliverHandback) {
         emitHandback(emit, result);
       }
+    }
+    await serveReply(exchange, result);
+  }
+  /**
+   * Claude Code's `/btw` on a native model: the harness answers it outside the native
+   * conversation, with no tools, as Claude answers it in a fork; a harness that cannot says
+   * so in the answer. It never becomes the conversation's next turn.
+   */
+  async function answerSideQuestion(
+    exchange: ProviderRequest,
+    provider: string,
+    bridge: NativeHarness,
+  ) {
+    const label = providerManifest(provider)?.label ?? provider;
+    let text: string;
+    try {
+      text = bridge.sideQuestion
+        ? await bridge.sideQuestion(exchange.body, exchange.signal, exchange.permissionContext?.cwd)
+        : `Side questions are not present in ${label}.`;
+    } catch (error) {
+      text = `${label} could not answer the side question: ${reason(error)}`;
+    }
+    const result: MessagesResponse = {
+      id: `msg_${randomUUID()}`,
+      type: 'message',
+      role: 'assistant',
+      model: exchange.body.model ?? '',
+      content: [{ type: 'text', text }],
+      stop_reason: 'end_turn',
+      stop_sequence: null,
+      usage: { input_tokens: 0, output_tokens: 0 },
+    };
+    if (exchange.body.stream) {
+      exchange.startStream();
+      exchange.emit('message_start', { message: { ...result, content: [], stop_reason: null } });
+      exchange.emit('content_block_start', { index: 0, content_block: { type: 'text', text: '' } });
+      exchange.emit('content_block_delta', { index: 0, delta: { type: 'text_delta', text } });
+      exchange.emit('content_block_stop', { index: 0 });
     }
     await serveReply(exchange, result);
   }

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -53,7 +54,7 @@ import {
 import { antigravityHistoryHash, prepareAntigravityRequest } from './request.ts';
 import { ANTIGRAVITY_DOOR_HOSTS, ensureStandIns, StandIns, type StandInTurn } from './stand-ins.ts';
 import {
-  type AntigravityProcess,
+  AntigravityProcess,
   AntigravityProcesses,
   type AntigravityProcessSpec,
   type AntigravityTurnPolicy,
@@ -151,6 +152,8 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
   private readonly checkPermissions: CheckAntigravityPermissions;
   private readonly agentsDirectory: string;
   private readonly brainDirectory: string;
+  /** Where each agy's rules file lives (`stream.ts`). */
+  private readonly policyDirectory: string;
   private unindexedSteps = 0;
   /** Each agy's stand-ins, by its key through the provider door. */
   private readonly standIns = new Map<string, StandIns>();
@@ -201,8 +204,9 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
     });
     this.models = models;
     this.observeTurn = observeTurn;
+    this.policyDirectory = path.join(stateDirectory, 'policy');
     this.processes = new AntigravityProcesses({
-      policyDirectory: path.join(stateDirectory, 'policy'),
+      policyDirectory: this.policyDirectory,
       platform,
     });
     this.checkPermissions = checkPermissions ?? missingPermissions;
@@ -665,6 +669,39 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
       // Calls that cannot be served leave agy's own tools to answer.
     });
     return () => controller.abort();
+  }
+
+  /**
+   * Claude Code's `/btw`: a fresh agy with no tools answers it from the conversation Claude
+   * Code sends, as Claude answers in a fork, so neither the question nor its answer joins
+   * the native conversation. agy's own `/btw` needs its interactive screen: a background
+   * agy ends with an error on it (agy 1.5.25).
+   */
+  async sideQuestion(body: MessagesRequest, signal: AbortSignal, cwd = process.cwd()) {
+    const model = this.selection(body);
+    const { prompt } = prepareAntigravityRequest(body, model.id);
+    const agy = new AntigravityProcess(processSpec(cwd, model, undefined, undefined, undefined), {
+      identity: `side-question-${randomUUID()}`,
+      policyFile: path.join(this.policyDirectory, `${randomUUID()}.json`),
+      platform: this.platform,
+    });
+    try {
+      const outcome = await settleOrAbort(
+        agy.run({
+          text: prompt,
+          policy: { denied: antigravityCompactionDenyList(), allowed: null, readShell: null },
+          signal,
+        }),
+        signal,
+        'Antigravity side question',
+      );
+      if (outcome.result.status !== 'SUCCESS') {
+        throw new Error(outcome.result.error ?? 'Antigravity ended without an answer');
+      }
+      return outcome.result.response ?? '';
+    } finally {
+      await agy.close();
+    }
   }
 
   /** The stand-ins of an agy behind the door, kept for as long as that agy runs. */
