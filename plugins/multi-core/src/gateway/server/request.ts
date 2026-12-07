@@ -302,3 +302,34 @@ export function validateHarness(
     throw new BadRequest(reason(error));
   }
 }
+
+/**
+ * Claude Code's own side requests on the session's model: the next-prompt suggestion
+ * after a turn, and its away and progress summaries. Each is a one-off fork of the
+ * conversation whose reply never joins it, so a native run must not take one as its
+ * next turn. Claude Code names the class in `x-claude-1p-request-class` when its gateway
+ * hint headers are on (a first-party session through the front door, or
+ * `CLAUDE_CODE_GATEWAY_HINT_HEADERS`); where they are off, the suggestion's own prompt
+ * still names it.
+ */
+export function isClaudeSideRequest(req: http.IncomingMessage, body: MessagesRequest): boolean {
+  const kind = header(req.headers['x-claude-1p-request-class']);
+  if (kind !== undefined && SIDE_REQUEST_CLASSES.has(kind)) {
+    return true;
+  }
+  const last = body.messages?.at(-1);
+  if (last?.role !== 'user') {
+    return false;
+  }
+  const content = typeof last.content === 'string' ? [last.content] : textsOf(last.content);
+  return content.some((text) => text.trimStart().startsWith(SUGGESTION_PROMPT));
+}
+
+const SIDE_REQUEST_CLASSES = new Set(['followup-generation', 'summary-extraction']);
+const SUGGESTION_PROMPT = '[SUGGESTION MODE:';
+
+function textsOf(content: unknown[]): string[] {
+  return content.flatMap((block) =>
+    isRecord(block) && block.type === 'text' && typeof block.text === 'string' ? [block.text] : [],
+  );
+}

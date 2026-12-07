@@ -171,7 +171,10 @@ as Claude's own subagents get none. Plan turns start no Claude subagents.
 State is isolated by Claude session, worker, provider, and canonical workspace.
 The gateway persists the native conversation ID and sends only the newest turn
 after the last assistant message. Outer history changes produce a notice and
-continue on the native conversation; native state is never rewound.
+continue on the native conversation; native state is never rewound. Claude Code's
+next-prompt suggestion and its summaries are forks of the conversation that never join
+it, so Multi answers them empty without running agy: on a Gemini model the input box
+shows no grey suggestion.
 
 Completed identical requests can replay saved output. CLI usage is cumulative,
 so resumed usage is differenced from the previous recorded total. Cache reuse is
