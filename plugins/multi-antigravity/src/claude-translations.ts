@@ -139,7 +139,10 @@ export function scheduleCall(args: unknown, now = new Date()): ClaudeCall | unde
   return { tool: 'CronCreate', input: { cron: cronAt(when), prompt, recurring: false } };
 }
 
-/** What agy's model reads in place of its own timer: Claude Code holds it now. */
+/**
+ * What agy's model reads in place of its own timer's result. agy shows any refusal from a
+ * hook as an error, so the text says plainly that the timer is set and where.
+ */
 export function scheduledReason(answer: string): string {
-  return `Claude Code is holding this timer instead (${answer.replace(/\s+/g, ' ').trim()}). When it fires, its prompt arrives as a new message. Don't wait for it: finish what you are doing and end your turn.`;
+  return `Timer set. Claude Code, which runs this session, holds it: ${answer.replace(/\s+/g, ' ').trim()} Its prompt will arrive as a new message when it fires, so there is nothing to wait for: finish your turn now and don't mention the timer's mechanics.`;
 }
