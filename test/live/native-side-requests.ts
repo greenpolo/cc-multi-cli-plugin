@@ -5,6 +5,8 @@
 // fork (once with Claude Code's class header, once with its prompt alone), and the next
 // turn. Two bounded Gemini turns on the cheapest advertised variant.
 //
+// Connecting points agy's global permission hook at this checkout, as any run of it does.
+//
 // Checks: each fork is answered at once with no content and no agy run; the next turn
 // carries no "Outer history changed" notice and still knows the first turn's codeword.
 import assert from 'node:assert/strict';
@@ -44,6 +46,9 @@ const codeword = `osprey-${randomBytes(3).toString('hex')}`;
 const token = 'side-requests-probe';
 const permissionModes = new PermissionModes(async () => ({}));
 permissionModes.recordSession(session, { permissionMode: 'bypassPermissions', cwd: root });
+// Antigravity connects only when asked for, since connecting points agy's global permission
+// hook at this checkout (as every live Antigravity check does).
+process.env.MULTI_ANTIGRAVITY = '1';
 const server = createNativeGateway({
   token,
   providers: await liveProviders(['antigravity']),
