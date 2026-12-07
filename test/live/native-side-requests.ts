@@ -49,9 +49,10 @@ permissionModes.recordSession(session, { permissionMode: 'bypassPermissions', cw
 // Antigravity connects only when asked for, since connecting points agy's global permission
 // hook at this checkout (as every live Antigravity check does).
 process.env.MULTI_ANTIGRAVITY = '1';
+const providers = await liveProviders(['antigravity']);
 const server = createNativeGateway({
   token,
-  providers: await liveProviders(['antigravity']),
+  providers,
   blockAnthropic: true,
   permissionModes,
 });
@@ -122,6 +123,8 @@ try {
 } finally {
   server.closeAllConnections();
   server.close();
+  // The agy this conversation kept open ends with its gateway, as in a session.
+  await providers.antigravity?.harness?.close();
   await writeFile(path.join(root, 'report.json'), JSON.stringify(report, null, 2));
   console.log(`Artifacts: ${root}`);
 }
