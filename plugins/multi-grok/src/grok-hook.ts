@@ -1,7 +1,7 @@
 import { pathToFileURL } from 'node:url';
 
 /**
- * grok's PreToolUse and PostToolUse command hook (Multi's home for grok, `home.ts`): hands
+ * grok's PreToolUse command hook (Multi's home for grok, `home.ts`): hands
  * grok's hook input to the gateway that started this grok (`MULTI_GROK_HOOK`, a loopback
  * URL with a secret path) and prints its answer. A grok Multi did not start has no such
  * URL, and the hook says nothing, so grok goes on as it would without it.
@@ -13,7 +13,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     input += chunk;
   }
   const url = process.env.MULTI_GROK_HOOK;
-  if (url && (event === 'pre' || event === 'post')) {
+  if (url && event === 'pre') {
     try {
       const response = await fetch(`${url}/${event}`, {
         method: 'POST',

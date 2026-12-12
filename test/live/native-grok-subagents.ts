@@ -86,6 +86,7 @@ try {
   assert.equal(agent.input.subagent_type, 'Explore');
   assert.match(String(agent.input.prompt), /codeword/i, "grok's prompt did not reach Claude");
   assert.match(text(answered), new RegExp(codeword), "Claude's answer did not reach grok");
+  assert.doesNotMatch(text(answered), /Not completed/, 'The Claude subagent read as a failure');
 
   // Claude Code runs the agent in the background: the run parks until its notice.
   calls.length = 0;

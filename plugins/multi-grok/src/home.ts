@@ -32,7 +32,7 @@ export interface GrokHome {
 
 const OFF = ['SKILLS', 'RULES', 'MCPS', 'SESSIONS'];
 const ON = ['AGENTS', 'HOOKS'];
-/** grok waits on a Claude subagent's result inside its PostToolUse hook (seconds). */
+/** grok waits on a Claude subagent's result inside its PreToolUse hook (seconds). */
 const subagentHookSeconds = 24 * 60 * 60;
 
 export async function prepareGrokHome(
@@ -59,7 +59,7 @@ export async function prepareGrokHome(
   ];
   const settings = {
     env: restored,
-    hooks: { PreToolUse: hook('pre', 30), PostToolUse: hook('post', subagentHookSeconds) },
+    hooks: { PreToolUse: hook('pre', subagentHookSeconds) },
   };
   await atomicWriteFile(
     path.join(folder, '.claude', 'settings.json'),

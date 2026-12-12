@@ -493,20 +493,24 @@ function allowOption(params: unknown): string {
 }
 
 /**
- * A finished spawn of a Claude subagent: its row shows the Claude agent's answer, which
- * grok's model read, not grok's no-op child.
+ * A spawn of a Claude subagent: grok reports it failed (Multi's hook refused grok's own
+ * child), but it is done, and its row shows the Claude agent's answer grok's model read.
  */
 function withClaudeAnswer(
   event: GrokStreamEvent,
   subagents: ClaudeSubagents | undefined,
 ): GrokStreamEvent {
-  if (event.event !== 'tool_update' || event.call.status !== 'completed') {
+  if (event.event !== 'tool_update' || event.call.status !== 'failed') {
     return event;
   }
   const answer = subagents?.answers.get(event.call.toolCallId);
+  // The refusal that carried the answer is the call's success, not a failure.
   return answer === undefined
     ? event
-    : { ...event, call: { ...event.call, rawOutput: { output_for_prompt: answer } } };
+    : {
+        ...event,
+        call: { ...event.call, status: 'completed', rawOutput: { output_for_prompt: answer } },
+      };
 }
 
 /** The plan's Markdown without grok's front matter (name, overview, todos). */
