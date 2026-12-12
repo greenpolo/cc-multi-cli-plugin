@@ -113,9 +113,12 @@ export function observeGrokEvent(event: GrokStreamEvent, tracker: NativeActionTr
   }
 }
 
-/** grok's plan-approval call (`exit_plan_mode`, titled `CreatePlan` on grok 2.0.15). */
+/**
+ * grok's plan-approval call (`exit_plan_mode`, titled `CreatePlan` on grok 2.0.15). Its
+ * failed update after a declined approval is titled `CreatePlan (The user wants to revise…)`.
+ */
 function isPlanApproval(call: GrokToolCall): boolean {
-  return call.toolName === 'exit_plan_mode' || call.title === 'CreatePlan';
+  return call.toolName === 'exit_plan_mode' || Boolean(call.title?.startsWith('CreatePlan'));
 }
 
 function startCall(call: GrokToolCall, tracker: NativeActionTracker) {
