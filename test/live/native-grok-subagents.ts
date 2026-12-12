@@ -3,12 +3,15 @@
 // test, which answers the Agent call as Claude Code would, so no Claude login is needed:
 //   1. grok spawns `claude-Explore`; Multi's hooks start "Claude's" Agent with grok's prompt
 //      and hand its answer back as the subagent's result, which grok reports.
-//   2. Without Claude Code's Agent offered (a worker turn), nothing is started.
+//   2. The same when Claude Code runs the agent in the background: the run parks, and the
+//      agent's <task-notification> answers grok.
+//   3. Without Claude Code's Agent offered (a worker turn), nothing is started.
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { RunMailbox } from '../../plugins/multi-core/src/gateway/harness/mailbox.ts';
 import type { PermissionContext } from '../../plugins/multi-core/src/gateway/providers/mode-hook.ts';
 import type { MessagesResponse } from '../../plugins/multi-core/src/gateway/server/messages.ts';
 import type { OfferedTools } from '../../plugins/multi-core/src/kit/harness.ts';
@@ -83,6 +86,49 @@ try {
   assert.equal(agent.input.subagent_type, 'Explore');
   assert.match(String(agent.input.prompt), /codeword/i, "grok's prompt did not reach Claude");
   assert.match(text(answered), new RegExp(codeword), "Claude's answer did not reach grok");
+
+  // Claude Code runs the agent in the background: the run parks until its notice.
+  calls.length = 0;
+  const late = `osprey-${randomBytes(3).toString('hex')}`;
+  const mailbox = new RunMailbox();
+  let parked = 0;
+  mailbox.parker = () => {
+    parked += 1;
+    setTimeout(() => {
+      mailbox.notify({
+        taskId: 'agent-bg-1',
+        status: 'completed',
+        summary: 'Agent "Explore" completed',
+        result: `The codeword is ${late}.`,
+      });
+      mailbox.resumed();
+    }, 2000);
+    return true;
+  };
+  const background: OfferedTools = {
+    ...tools,
+    call: async (name, input) => {
+      calls.push({ name, input });
+      return {
+        text: 'Async agent launched successfully.\nagentId: agent-bg-1 (internal ID)\nThe agent is working in the background.',
+        isError: false,
+      };
+    },
+  };
+  const parkedRun = await harness.handle(
+    { model: route, messages: [{ role: 'user', content: prompt }] },
+    `live/${randomUUID()}`,
+    AbortSignal.timeout(300000),
+    undefined,
+    context,
+    undefined,
+    background,
+    mailbox,
+  );
+  console.log(JSON.stringify({ response: text(parkedRun).slice(0, 400), parked }));
+  assert.equal(calls.length, 1, 'grok spawned no Claude subagent');
+  assert(parked >= 1, 'The run did not park while grok waited on a background agent');
+  assert.match(text(parkedRun), new RegExp(late), "The agent's notice did not reach grok");
 
   // A worker turn is offered no Agent: grok's spawn of a claude- agent starts nothing.
   calls.length = 0;

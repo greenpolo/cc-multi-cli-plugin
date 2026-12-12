@@ -9,13 +9,24 @@
 // to grok as the call's output, so grok's model reads the Claude agent's answer as its
 // subagent's. grok holds the call until then, so a Claude subagent always runs in the
 // foreground for grok, background spawns included.
+//
+// Claude Code may run the agent in the background all the same (its answer is then only
+// "launched"): Multi waits for Claude Code's `<task-notification>` for it, and while grok
+// waits only on such agents, Claude Code's reply ends as a Claude main agent's turn does
+// while its agents work (`RunMailbox.park`); the request carrying the notice resumes it.
 // ---------------------------------------------------------------------------
 
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readFile } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
-import type { AgentType, OfferedTools, ToolAnswer } from '../../multi-core/src/kit/harness.ts';
+import type {
+  AgentType,
+  OfferedTools,
+  RunMailbox,
+  TaskNotice,
+  ToolAnswer,
+} from '../../multi-core/src/kit/harness.ts';
 import { atomicWriteFile, isRecord } from '../../multi-core/src/kit/util.ts';
 
 const PREFIX = 'claude-';
@@ -26,6 +37,8 @@ const NOOP = 'Reply with exactly: ok. Use no tools.';
 /** The Claude model a Claude subagent runs on, as for Antigravity's stand-ins. */
 const defaultModel = 'sonnet';
 const maxHookBytes = 4 * 1024 * 1024;
+/** grok's state settles between its calls; parking waits this long for it to stay put. */
+const parkDebounceMs = 750;
 
 /** The grok agent name of a Claude Code agent type. */
 function agentName(type: string): string {
@@ -86,20 +99,95 @@ export interface ClaudeSubagentTurn {
   call: NonNullable<OfferedTools['call']>;
   /** grok agent name → Claude Code agent type. */
   types: ReadonlyMap<string, string>;
+  /** Claude Code's notices of background agents, and the run's park. */
+  mailbox?: RunMailbox;
+}
+
+function noticeText(notice: TaskNotice): string {
+  const status = notice.status === 'completed' ? '' : `[${notice.status}] `;
+  return `${status}${notice.result || notice.summary || 'The agent finished.'}`;
+}
+
+/** Claude Code started the agent in the background: its id, until its notice comes. */
+function launchedAgent(answer: ToolAnswer): string | undefined {
+  if (answer.isError || !/launched|in the background/i.test(answer.text)) {
+    return undefined;
+  }
+  return /agentId:\s*([\w-]+)/.exec(answer.text)?.[1];
 }
 
 /** The Claude subagents of one grok turn, by grok's tool call id. */
 export class ClaudeSubagents {
   private readonly turn: ClaudeSubagentTurn;
   private readonly running = new Map<string, Promise<ToolAnswer>>();
+  /** Background agents grok's calls wait on, by Claude Code agent id. */
+  private readonly waiting = new Map<string, (answer: ToolAnswer) => void>();
+  /** Notices that came before their agent was waited on. */
+  private readonly early = new Map<string, ToolAnswer>();
+  /** The answers grok's model read, by grok's tool call id, for the call's row. */
+  readonly answers = new Map<string, string>();
   private ended: ((answer: ToolAnswer) => void) | undefined;
   private readonly end: Promise<ToolAnswer>;
+  private parkTimer: NodeJS.Timeout | undefined;
 
   constructor(turn: ClaudeSubagentTurn) {
     this.turn = turn;
     this.end = new Promise((resolve) => {
       this.ended = resolve;
     });
+    turn.mailbox?.openNotices((notice) => this.notice(notice));
+    turn.mailbox?.onResume(() => this.checkPark());
+  }
+
+  /** Claude Code's notice of a background agent; true when grok waits on it. */
+  private notice(notice: TaskNotice): boolean {
+    const answer = { text: noticeText(notice), isError: notice.status === 'failed' };
+    const waiter = this.waiting.get(notice.taskId);
+    if (waiter) {
+      this.waiting.delete(notice.taskId);
+      waiter(answer);
+      return true;
+    }
+    if ([...this.running.keys()].length) {
+      this.early.set(notice.taskId, answer);
+      return true;
+    }
+    return false;
+  }
+
+  /** The agent's answer: Claude Code's, or once it ran in the background, its notice. */
+  private async finished(answer: ToolAnswer): Promise<ToolAnswer> {
+    const id = launchedAgent(answer);
+    if (!id) {
+      return answer;
+    }
+    const early = this.early.get(id);
+    if (early) {
+      this.early.delete(id);
+      return early;
+    }
+    const notice = new Promise<ToolAnswer>((resolve) => {
+      this.waiting.set(id, resolve);
+    });
+    this.checkPark();
+    return notice;
+  }
+
+  /**
+   * grok waits only on background Claude agents: end Claude Code's reply, as a Claude main
+   * agent's turn ends while its agents work. While the reply cannot end yet, ask again.
+   */
+  private checkPark() {
+    clearTimeout(this.parkTimer);
+    if (!(this.turn.mailbox && this.waiting.size)) {
+      return;
+    }
+    this.parkTimer = setTimeout(() => {
+      if (this.waiting.size && !this.turn.mailbox?.park()) {
+        this.checkPark();
+      }
+    }, parkDebounceMs);
+    this.parkTimer.unref();
   }
 
   /** grok's PreToolUse: a spawn of a `claude-` agent starts the Claude agent. */
@@ -121,7 +209,9 @@ export class ClaudeSubagents {
           prompt,
           subagent_type: type,
           model: defaultModel,
+          run_in_background: false,
         })
+        .then((answer) => this.finished(answer))
         .catch((error: unknown) => ({
           text: error instanceof Error ? error.message : String(error),
           isError: true,
@@ -144,18 +234,16 @@ export class ClaudeSubagents {
     }
     const answer = await Promise.race([running, this.end]);
     this.running.delete(id);
-    return {
-      hookSpecificOutput: {
-        hookEventName: 'PostToolUse',
-        updatedToolOutput: answer.isError
-          ? `Claude Code could not run the agent: ${answer.text}`
-          : answer.text,
-      },
-    };
+    const output = answer.isError
+      ? `Claude Code could not run the agent: ${answer.text}`
+      : answer.text;
+    this.answers.set(id, output);
+    return { hookSpecificOutput: { hookEventName: 'PostToolUse', updatedToolOutput: output } };
   }
 
   /** The turn ended: a call still waiting is answered so grok is not left holding it. */
   close() {
+    clearTimeout(this.parkTimer);
     this.ended?.({ text: 'The turn that started this agent has ended.', isError: true });
   }
 }

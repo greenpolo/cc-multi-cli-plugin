@@ -466,7 +466,8 @@ export class GrokAgent {
     }
   }
 
-  private deliver(event: GrokStreamEvent) {
+  private deliver(received: GrokStreamEvent) {
+    const event = withClaudeAnswer(received, this.turn?.subagents);
     if (event.event === 'text' && this.turn?.plan !== undefined) {
       // grok's answer to the declined approval ("what would you like changed?") was
       // addressed to Multi; the person answers in Claude's menu.
@@ -489,6 +490,23 @@ function allowOption(params: unknown): string {
       | undefined;
   const chosen = pick('allow_once') ?? pick('allow_always');
   return typeof chosen?.optionId === 'string' ? chosen.optionId : 'allow-once';
+}
+
+/**
+ * A finished spawn of a Claude subagent: its row shows the Claude agent's answer, which
+ * grok's model read, not grok's no-op child.
+ */
+function withClaudeAnswer(
+  event: GrokStreamEvent,
+  subagents: ClaudeSubagents | undefined,
+): GrokStreamEvent {
+  if (event.event !== 'tool_update' || event.call.status !== 'completed') {
+    return event;
+  }
+  const answer = subagents?.answers.get(event.call.toolCallId);
+  return answer === undefined
+    ? event
+    : { ...event, call: { ...event.call, rawOutput: { output_for_prompt: answer } } };
 }
 
 /** The plan's Markdown without grok's front matter (name, overview, todos). */

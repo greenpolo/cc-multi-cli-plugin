@@ -261,7 +261,7 @@ export class GrokHarness extends CliHarness<GrokSaved, GrokSelection> {
       return undefined;
     }
     const { names, digest } = await ensureClaudeAgents(types, directory);
-    return { call, types: names, digest };
+    return { call, types: names, digest, mailbox: turn.mailbox };
   }
 
   private async settle(run: {
