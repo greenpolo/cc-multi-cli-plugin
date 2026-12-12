@@ -136,7 +136,8 @@ Multi never rewrites grok's session files.
 
 Grok Build's CLI is young: its protocol and tool names can change between releases.
 grok's interactive question tool has no answer path in this bridge. A Claude subagent
-runs in the foreground for grok even when grok asked for a background one, and an answer
-longer than about 9,500 characters reaches grok cut (grok's limit for a hook's reason). Images, PDF
+runs in the foreground for grok even when grok asked for a background one. A short answer
+reaches grok with no model call of grok's own; a longer one costs one short call of grok's
+own child, whose output Multi replaces with the answer. Images, PDF
 attachments, strict output schemas, explicit tool choice and stop sequences are not
 supported.

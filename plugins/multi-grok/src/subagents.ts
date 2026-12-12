@@ -4,10 +4,12 @@
 // When a Grok model is the main agent, each Claude Code agent type is a grok agent named
 // `claude-<type>` (a file in Multi's home for grok, `home.ts`). grok starts one with its
 // own `spawn_subagent`; Multi's PreToolUse hook (`grok-hook.ts`) runs the real Claude
-// Code subagent with the prompt grok wrote and waits for it, then refuses grok's own child
-// with the agent's answer as the reason: grok starts no child of its own, and its model
-// reads the answer as its subagent's result. grok waits in the hook, so a Claude subagent
-// always runs in the foreground for grok, background spawns included.
+// Code subagent with the prompt grok wrote and waits for it. A short answer then refuses
+// grok's own child with the answer as the reason (no child call); a longer one turns the
+// child into a one-line no-op whose output Multi's PostToolUse hook replaces with the
+// answer. Either way grok's model reads the Claude agent's answer as its subagent's
+// result. grok waits in the hook, so a Claude subagent always runs in the foreground for
+// grok, background spawns included.
 //
 // Claude Code may run the agent in the background all the same (its answer is then only
 // "launched"): Multi waits for Claude Code's `<task-notification>` for it, and while grok
@@ -31,8 +33,10 @@ import { atomicWriteFile, isRecord } from '../../multi-core/src/kit/util.ts';
 const PREFIX = 'claude-';
 /** Marks the files Multi writes; the person's own agent of that name stays. */
 const MANAGED = 'Managed by Multi; do not edit.';
-/** grok clips a hook's reason at 10,000 characters. */
-const maxReason = 9500;
+/** grok shows its model a refusal's reason cut at about 256 characters (`Error: ` first). */
+const maxReason = 240;
+/** What grok's own child is asked when the answer is too long for a refusal. */
+const NOOP = 'Reply with exactly: ok. Use no tools.';
 /** The Claude model a Claude subagent runs on, as for Antigravity's stand-ins. */
 const defaultModel = 'sonnet';
 const maxHookBytes = 4 * 1024 * 1024;
@@ -102,11 +106,29 @@ export interface ClaudeSubagentTurn {
   mailbox?: RunMailbox;
 }
 
-/** An answer longer than grok takes in a reason, cut where grok would not cut it. */
-function clip(text: string): string {
-  return text.length <= maxReason
-    ? text
-    : `${text.slice(0, maxReason)}\n\n[Cut here: the full report is in Claude Code's transcript of this agent.]`;
+/**
+ * The agent's report as grok's model should read it: Claude Code's hand-back wrapper (a
+ * preamble ending "The report follows:", the report indented below it, and a tools-used
+ * note) is addressed to Claude, and would waste a short refusal's room.
+ */
+function report(text: string): string {
+  const bare = text.replace(
+    /<tools-used-before-summary>[\s\S]*?<\/tools-used-before-summary>/g,
+    '',
+  );
+  const marker = bare.indexOf('The report follows:');
+  if (marker === -1) {
+    return bare.trim();
+  }
+  const lines = bare.slice(marker + 'The report follows:'.length).split(/\r?\n/);
+  const indents = lines
+    .filter((line) => line.trim())
+    .map((line) => /^\s*/.exec(line)?.[0].length ?? 0);
+  const indent = indents.length ? Math.min(...indents) : 0;
+  return lines
+    .map((line) => line.slice(indent))
+    .join('\n')
+    .trim();
 }
 
 function noticeText(notice: TaskNotice): string {
@@ -198,9 +220,12 @@ export class ClaudeSubagents {
 
   /**
    * grok's PreToolUse on a spawn of a `claude-` agent: the Claude agent runs while grok
-   * waits, and the hook then refuses grok's own child with the agent's answer as the
-   * reason. grok starts no child (no model call of its own) and its model reads the
-   * reason as the subagent's result (lab, grok 2.0.15: 3 of 3 shapes, no retry).
+   * waits. grok shows its model a refusal's reason as `Error: <reason>` cut at about 256
+   * characters, and a refusal drops any added context (lab, grok 2.0.15), so:
+   * - a short answer refuses grok's own child with the answer as the reason: grok starts
+   *   no child, and its model reads the answer as the subagent's result;
+   * - a longer one turns grok's child into a one-line no-op, and the PostToolUse hook
+   *   replaces that child's output with the whole answer (one short child call).
    */
   async pre(input: Record<string, unknown>): Promise<unknown> {
     const toolInput = isRecord(input.tool_input) ? input.tool_input : {};
@@ -230,15 +255,33 @@ export class ClaudeSubagents {
     this.running.delete(id);
     const output = answer.isError
       ? `Claude Code could not run the agent: ${answer.text}`
-      : answer.text;
+      : report(answer.text);
     this.answers.set(id, output);
+    if (output.length <= maxReason) {
+      return {
+        hookSpecificOutput: {
+          hookEventName: 'PreToolUse',
+          permissionDecision: 'deny',
+          permissionDecisionReason: output,
+        },
+      };
+    }
     return {
       hookSpecificOutput: {
         hookEventName: 'PreToolUse',
-        permissionDecision: 'deny',
-        permissionDecisionReason: `Subagent result:\n${clip(output)}`,
+        updatedInput: { ...toolInput, prompt: NOOP, background: false },
       },
     };
+  }
+
+  /** grok's PostToolUse after a no-op child: its output becomes the Claude agent's answer. */
+  post(input: Record<string, unknown>): unknown {
+    const id = typeof input.tool_use_id === 'string' ? input.tool_use_id : '';
+    const output = this.answers.get(id);
+    if (output === undefined) {
+      return {};
+    }
+    return { hookSpecificOutput: { hookEventName: 'PostToolUse', updatedToolOutput: output } };
   }
 
   /** The turn ended: a call still waiting is answered so grok is not left holding it. */
@@ -287,7 +330,7 @@ export class GrokHookServer {
   }
 
   private async serve(req: http.IncomingMessage, res: http.ServerResponse) {
-    const match = /^\/([0-9a-f]+)\/pre$/.exec(req.url ?? '');
+    const match = /^\/([0-9a-f]+)\/(pre|post)$/.exec(req.url ?? '');
     if (req.method !== 'POST' || match?.[1] !== this.secret) {
       res.writeHead(404).end();
       return;

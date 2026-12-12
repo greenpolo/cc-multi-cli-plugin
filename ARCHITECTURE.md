@@ -209,10 +209,12 @@ for an invocation Multi did not see is refused in its answer.
 Grok Build needs no door (`multi-grok/src/subagents.ts`). Each Claude Code agent type is a
 grok agent file, `claude-<type>`, in Multi's home for grok. grok's own settings hooks on
 `spawn_subagent` (`grok-hook.ts`, reaching a loopback endpoint of the gateway with a secret
-path) do the rest: PreToolUse runs the Claude Code `Agent` with grok's prompt, waits for its
-answer, and refuses grok's own child with that answer as the reason. grok starts no child
-and its model reads the answer as the subagent's result. grok waits in the hook, so a
-Claude subagent runs in the foreground for grok.
+path) do the rest: PreToolUse runs the Claude Code `Agent` with grok's prompt and waits for
+its answer. A short answer refuses grok's own child with the answer as the reason (grok
+shows a reason cut at about 256 characters), so no child runs; a longer one turns the child
+into a one-line no-op and PostToolUse replaces its output with the whole answer. grok's
+model reads the answer as the subagent's result. grok waits in the hook, so a Claude
+subagent runs in the foreground for grok.
 
 ## Execution contracts per provider
 

@@ -3,9 +3,10 @@
 // test, which answers the Agent call as Claude Code would, so no Claude login is needed:
 //   1. grok spawns `claude-Explore`; Multi's hooks start "Claude's" Agent with grok's prompt
 //      and hand its answer back as the subagent's result, which grok reports.
-//   2. The same when Claude Code runs the agent in the background: the run parks, and the
+//   2. A long answer reaches grok whole (through a no-op child and PostToolUse).
+//   3. The same when Claude Code runs the agent in the background: the run parks, and the
 //      agent's <task-notification> answers grok.
-//   3. Without Claude Code's Agent offered (a worker turn), nothing is started.
+//   4. Without Claude Code's Agent offered (a worker turn), nothing is started.
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readdir } from 'node:fs/promises';
@@ -87,6 +88,31 @@ try {
   assert.match(String(agent.input.prompt), /codeword/i, "grok's prompt did not reach Claude");
   assert.match(text(answered), new RegExp(codeword), "Claude's answer did not reach grok");
   assert.doesNotMatch(text(answered), /Not completed/, 'The Claude subagent read as a failure');
+
+  // A long answer (past what a refusal's reason carries): grok's child is a no-op whose
+  // output becomes the whole answer.
+  calls.length = 0;
+  const tail = `heron-${randomBytes(3).toString('hex')}`;
+  const long: OfferedTools = {
+    ...tools,
+    call: async (name, input) => {
+      calls.push({ name, input });
+      const lines = Array.from({ length: 40 }, (_, line) => `Line ${line + 1}: nothing here.`);
+      return { text: `${lines.join('\n')}\nThe codeword is ${tail}.`, isError: false };
+    },
+  };
+  const longRun = await harness.handle(
+    { model: route, messages: [{ role: 'user', content: prompt }] },
+    `live/${randomUUID()}`,
+    AbortSignal.timeout(300000),
+    undefined,
+    context,
+    undefined,
+    long,
+  );
+  console.log(JSON.stringify({ response: text(longRun).slice(0, 400) }));
+  assert.equal(calls.length, 1, 'grok spawned no Claude subagent');
+  assert.match(text(longRun), new RegExp(tail), "A long answer's end did not reach grok");
 
   // Claude Code runs the agent in the background: the run parks until its notice.
   calls.length = 0;

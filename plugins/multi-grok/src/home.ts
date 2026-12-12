@@ -59,7 +59,7 @@ export async function prepareGrokHome(
   ];
   const settings = {
     env: restored,
-    hooks: { PreToolUse: hook('pre', subagentHookSeconds) },
+    hooks: { PreToolUse: hook('pre', subagentHookSeconds), PostToolUse: hook('post', 30) },
   };
   await atomicWriteFile(
     path.join(folder, '.claude', 'settings.json'),
