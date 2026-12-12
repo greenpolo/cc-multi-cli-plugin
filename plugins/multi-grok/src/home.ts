@@ -90,11 +90,22 @@ async function linkEntry(
   link: string,
   { directory, platform }: { directory: boolean; platform: NodeJS.Platform },
 ) {
-  if (await lstat(link).catch(() => undefined)) {
+  const present = await lstat(link).catch(() => undefined);
+  if (present?.isFile()) {
+    // A copy (no file-link rights) is refreshed when the person's file is newer.
+    const source = await lstat(target).catch(() => undefined);
+    if (source && source.mtimeMs > present.mtimeMs) {
+      await copyFile(target, link).catch(() => {
+        // The older copy stays; grok reads that one.
+      });
+    }
+    return;
+  }
+  if (present) {
     return;
   }
   // A junction needs no Windows developer mode; a file link there may, so a file that
-  // cannot be linked is copied (refreshed at the next start only if removed).
+  // cannot be linked is copied, and re-copied at a later start once the original is newer.
   const folderType = platform === 'win32' ? 'junction' : 'dir';
   const type = directory ? folderType : 'file';
   await symlink(target, link, type).catch(async () => {
