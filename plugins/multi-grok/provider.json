@@ -6,12 +6,10 @@
   "runs": "native Grok Build CLI",
   "endpoint": "grok",
   "signIn": "install Grok Build and run grok login",
+  "replaces": ["cursor"],
   "usage": {
     "name": "Grok Build",
-    "url": "https://x.ai/build",
-    "unavailable": [
-      "Grok Build exposes no account quota; per-run cost appears in session receipts.",
-      "Run grok login if the browser credential has expired."
-    ]
+    "url": "https://grok.com/build",
+    "unavailable": ["Run grok login if the sign-in has expired."]
   }
 }

@@ -6,6 +6,7 @@ import {
   type LoadedProvider,
   loadProviders,
 } from '../gateway/providers/adapter.ts';
+import { successorOf } from '../gateway/providers/provider.ts';
 import { readHarnessSettings } from '../gateway/providers/harness-settings.ts';
 import type { LaunchSettings } from './picker.ts';
 
@@ -17,12 +18,14 @@ function providerSelection(value: string | undefined): string[] | undefined {
   if (value === undefined) {
     return undefined;
   }
-  return [...new Set(value.split(',').filter(Boolean))].map((id) => {
+  const names = value.split(',').filter(Boolean);
+  for (const id of names) {
     if (!/^[a-z]+$/.test(id)) {
       throw new Error(`Unknown Multi provider: ${id}`);
     }
-    return id;
-  });
+  }
+  // A provider whose product became another one is read as its successor.
+  return [...new Set(names.map((id) => successorOf(id)?.name ?? id))];
 }
 
 /** The providers this session may use: `MULTI_ENABLED_PROVIDERS`, else every one. */

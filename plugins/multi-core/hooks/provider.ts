@@ -5,7 +5,6 @@
  */
 export const PROVIDERS: Readonly<Record<string, { label: string; harness: boolean }>> = {
   openai: { label: 'OpenAI', harness: false },
-  cursor: { label: 'Cursor', harness: true },
   antigravity: { label: 'Antigravity', harness: true },
   grok: { label: 'Grok', harness: true },
   zen: { label: 'Zen', harness: false },
@@ -22,7 +21,7 @@ export function providerLabel(name: string): string | undefined {
 
 /**
  * The provider a worker type Multi once registered belongs to: its provider's label
- * (`Cursor`), or before 0.5 `multi-cursor`. Multi registers no agent types now; a
+ * (`Grok`), or before 0.5 `multi-grok`. Multi registers no agent types now; a
  * resumed transcript still names these.
  */
 export function workerProvider(type: unknown): string | undefined {
