@@ -26,6 +26,12 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
   settings and sessions, your Cursor rules and MCP servers, and the home folder shell
   commands see stay as they were.
 
+- **Grok Build plans in Claude's plan menu.** In Plan, grok's plan shows in Claude Code's
+  own approval menu (and Claude's plan file) instead of grok's; approving builds it,
+  feedback goes back to grok. grok's copy no longer lands in your `~/.cursor/plans`.
+  A `/compact` you type also runs grok's own `/compact`, and a custom agent type's body
+  becomes grok's system prompt.
+
 - **Grok Build models come from grok.** The picker shows Auto, `grok-4.7` and
   `composer-2.5` by default (`MULTI_GROK_MODELS` changes them), and `/effort` uses the
   efforts each model offers.

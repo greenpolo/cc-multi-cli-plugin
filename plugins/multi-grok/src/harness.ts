@@ -10,6 +10,7 @@ import {
   CliHarness,
   type CliTurn,
   commitHarnessResponse,
+  compactInstructions,
   continuation,
   digest,
   type HarnessExchange,
@@ -167,7 +168,14 @@ export class GrokHarness extends CliHarness<GrokSaved, GrokSelection> {
       signal.throwIfAborted();
       agent = await this.agents.acquire(
         turn.identity,
-        { cwd, model: selection.model.id, session: session.saved.sessionId },
+        {
+          cwd,
+          model: selection.model.id,
+          session: session.saved.sessionId,
+          // A custom agent type's body replaces grok's own system prompt, as Claude's
+          // own subagent runs on its type's body.
+          systemPrompt: turn.context.instructions,
+        },
         signal,
       );
       if (session.saved.sessionId !== agent.sessionId) {
@@ -185,7 +193,7 @@ export class GrokHarness extends CliHarness<GrokSaved, GrokSelection> {
       const actions = new NativeActionTracker(PROVIDER, observe, (block) =>
         response.displayRow(block),
       );
-      const outcome = await settleOrAbort(
+      let outcome = await settleOrAbort(
         agent.run({
           text: wasInterrupted
             ? `${interruptedNotice(PROVIDER)}\n\n${prepared.prompt}`
@@ -197,6 +205,9 @@ export class GrokHarness extends CliHarness<GrokSaved, GrokSelection> {
         signal,
         'Grok native run',
       );
+      if (turn.context.nativeCompaction) {
+        outcome = await compactNatively(agent, signal, outcome, compactInstructions(turn.body));
+      }
       const reply = await this.settle({
         session,
         response,
@@ -247,6 +258,11 @@ export class GrokHarness extends CliHarness<GrokSaved, GrokSelection> {
       throw new GrokProviderError(`Grok stopped before finishing its turn (${result.stopReason})`);
     }
     response.text(actions.text(result.turns));
+    if (result.plan) {
+      // Approved in Claude's menu, the mode leaves Plan and the next turn, out of grok's
+      // Plan, carries the approval; feedback reaches grok as the next prompt, still in Plan.
+      response.planForApproval(result.plan);
+    }
     const diagnostics = stderrDiagnostics(outcome.stderr);
     if (diagnostics) {
       response.text(`[Grok] ${diagnostics}\n`);
@@ -268,6 +284,62 @@ export class GrokHarness extends CliHarness<GrokSaved, GrokSelection> {
     await super.close();
     await this.agents.closeAll();
   }
+}
+
+/**
+ * On a `/compact` the user typed: Claude's summary is written, then grok compacts its own
+ * context with its own `/compact` and the user's instructions, so both sides shrink, each
+ * its own way. Claude's automatic compaction never runs it (it fires on Claude's timing,
+ * when grok's cache may be cold). A failed `/compact` never fails Claude's; the turn
+ * reports what both consumed.
+ */
+async function compactNatively(
+  agent: GrokAgent,
+  signal: AbortSignal,
+  summary: GrokRunResult,
+  instructions: string,
+): Promise<GrokRunResult> {
+  if (summary.result.stopReason !== 'end_turn') {
+    return summary;
+  }
+  try {
+    const compacted = await settleOrAbort(
+      agent.run({
+        text: instructions ? `/compact ${instructions}` : '/compact',
+        check: grokToolCheck(grokCompactionPolicy()),
+        signal,
+        onEvent: () => {
+          // grok's checkpoint carries no text for Claude; its summary stays in grok.
+        },
+      }),
+      signal,
+      'Grok native compaction',
+    );
+    return { ...summary, result: { ...summary.result, usage: addUsage(summary, compacted) } };
+  } catch (error) {
+    if (signal.aborted) {
+      throw error;
+    }
+    return summary;
+  }
+}
+
+function addUsage(a: GrokRunResult, b: GrokRunResult): GrokResult['usage'] {
+  const first = a.result.usage;
+  const second = b.result.usage;
+  if (!(first && second)) {
+    return first ?? second;
+  }
+  const sum = (key: keyof NonNullable<GrokResult['usage']>) =>
+    (first[key] ?? 0) + (second[key] ?? 0);
+  return {
+    input_tokens: sum('input_tokens'),
+    output_tokens: sum('output_tokens'),
+    cache_read_input_tokens: sum('cache_read_input_tokens'),
+    cache_creation_input_tokens: sum('cache_creation_input_tokens'),
+    reasoning_tokens: sum('reasoning_tokens'),
+    total_tokens: sum('total_tokens'),
+  };
 }
 
 /** Assistant text streams; native tool calls become display rows. */

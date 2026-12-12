@@ -21,7 +21,7 @@ export {
 export { NativeCliError, nativeEnvironment } from '../gateway/harness/process.ts';
 export type { NativeActionKind } from '../gateway/harness/progress.ts';
 export { NativeActionTracker } from '../gateway/harness/progress.ts';
-export { prepareNativePrompt } from '../gateway/harness/prompt.ts';
+export { compactInstructions, prepareNativePrompt } from '../gateway/harness/prompt.ts';
 export type { HarnessUsageFields } from '../gateway/harness/response.ts';
 export { HarnessModelCalls, HarnessResponse } from '../gateway/harness/response.ts';
 export type { HarnessSession, HarnessSessionBase } from '../gateway/harness/session.ts';

@@ -44,8 +44,8 @@ resumes its session in a new one. Esc cancels the running turn in grok.
 Grok runs with its own home folder, which Multi keeps in `~/.grok/multi-harness/home`.
 Without it grok would also load Claude Code's plugins, skills, hooks and `CLAUDE.md`
 files on top of the ones Claude Code already handles. Your grok sign-in, settings and
-sessions stay in the real `~/.grok`, your Cursor setup (rules, MCP servers) stays
-linked from the real `~/.cursor`, and shell commands grok runs still see your real home
+sessions stay in the real `~/.grok`, your Cursor setup (rules, MCP servers, skills) is
+linked from the real `~/.cursor` (all but its `plans` folder), and shell commands grok runs still see your real home
 folder. grok's own memory and self-update are off in these runs.
 
 ## Execution and permissions
@@ -57,6 +57,19 @@ grok configuration.
 | --- | --- |
 | Plan | grok's own Plan mode |
 | Any other mode | grok runs every action without asking (Bypass) |
+
+In Plan, grok writes its plan and asks to have it approved. Multi declines grok's own
+approval and shows the plan in Claude Code's plan menu instead, written to Claude's plan
+file, so you approve or revise it as you would Claude's. Approving leaves Plan and grok
+builds the plan; feedback reaches grok as your next message, still in Plan. grok's plan
+copy stays in Multi's own folder, not in your `~/.cursor/plans`.
+
+`/compact` typed by you writes Claude's summary and then runs grok's own `/compact` with
+your instructions, so both sides shrink. Claude Code's automatic compaction writes only
+Claude's summary; grok compacts itself when it needs to.
+
+A custom agent type runs with its body as grok's system prompt, as a Claude subagent runs
+on its type's body; a built-in type keeps grok's own prompt.
 
 A Claude rule that leaves a tool out (a deny rule, or an explicit tool list without it)
 is applied to grok's matching tools: grok asks Multi before each tool call and Multi
@@ -109,6 +122,7 @@ Multi never rewrites grok's session files.
 ## Limits
 
 Grok Build's CLI is young: its protocol and tool names can change between releases.
-grok's interactive question tool has no answer path in this bridge. Images, PDF
+grok's interactive question tool has no answer path in this bridge, and grok's own
+subagents run as grok's; Claude's agent types do not reach grok yet. Images, PDF
 attachments, strict output schemas, explicit tool choice and stop sequences are not
 supported.

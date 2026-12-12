@@ -85,6 +85,8 @@ type ActiveTurn = {
   onEvent?: (event: GrokStreamEvent) => void;
   check: GrokToolCheck;
   usage?: Record<string, unknown>;
+  /** The plan grok proposed in Plan mode, for Claude's own approval menu. */
+  plan?: string;
 };
 
 export class GrokAgent {
@@ -271,7 +273,11 @@ export class GrokAgent {
         sessionId: this.sessionId,
         prompt: [{ type: 'text', text: options.text }],
       });
-      return { result: grokResult(answer, this.sessionId ?? '', turn.usage), stderr: this.stderr };
+      const result = grokResult(answer, this.sessionId ?? '', turn.usage);
+      return {
+        result: turn.plan === undefined ? result : { ...result, plan: turn.plan },
+        stderr: this.stderr,
+      };
     } finally {
       options.signal.removeEventListener('abort', cancel);
       this.turn = undefined;
@@ -401,7 +407,18 @@ export class GrokAgent {
       reply(this.hookDecision(params));
       return;
     }
-    // Anything else (grok's own plan approval among them) Multi does not answer for the person.
+    if (method === '_x.ai/exit_plan_mode') {
+      // grok's approval stays with the person: Multi declines it here (grok then ends the
+      // turn, still in Plan), and the plan goes to Claude's own ExitPlanMode menu. Any
+      // answer is a rejection on grok 2.0.15, and none at all parks the turn.
+      const plan = planBody(isRecord(params) ? params.planContent : undefined);
+      if (this.turn && plan) {
+        this.turn.plan = plan;
+      }
+      reply({ outcome: 'rejected' });
+      return;
+    }
+    // Anything else Multi does not answer for the person.
     this.write({ jsonrpc: '2.0', id, error: { code: -32601, message: 'Method not found' } });
   }
 
@@ -433,6 +450,11 @@ export class GrokAgent {
   }
 
   private deliver(event: GrokStreamEvent) {
+    if (event.event === 'text' && this.turn?.plan !== undefined) {
+      // grok's answer to the declined approval ("what would you like changed?") was
+      // addressed to Multi; the person answers in Claude's menu.
+      return;
+    }
     try {
       this.turn?.onEvent?.(event);
     } catch (error) {
@@ -450,6 +472,16 @@ function allowOption(params: unknown): string {
       | undefined;
   const chosen = pick('allow_once') ?? pick('allow_always');
   return typeof chosen?.optionId === 'string' ? chosen.optionId : 'allow-once';
+}
+
+/** The plan's Markdown without grok's front matter (name, overview, todos). */
+function planBody(content: unknown): string | undefined {
+  if (typeof content !== 'string') {
+    return undefined;
+  }
+  const matter = /^---\r?\n[\s\S]*?\r?\n---\r?\n/.exec(content);
+  const body = (matter ? content.slice(matter[0].length) : content).trim();
+  return body || content.trim() || undefined;
 }
 
 function text(value: unknown): string | undefined {

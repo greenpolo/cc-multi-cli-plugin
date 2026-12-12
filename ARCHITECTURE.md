@@ -163,7 +163,7 @@ streams and saved replies agree. An unknown id or an effort-suffixed name
 The worker keeps its type: its tools, disallowed tools and permission mode apply as in
 Claude, and a custom agent's body becomes its instructions. Direct providers (OpenAI,
 Zen) get it as Claude Code's own system prompt; Antigravity runs it as an agy custom
-agent; Grok keeps its own prompt. A built-in type keeps the CLI's own prompt,
+agent, and Grok as its system prompt (ACP `systemPromptOverride`). A built-in type keeps the CLI's own prompt,
 as Claude keeps its default. Effort is never part of a model name: a worker runs at the
 effort Claude Code sends for it (the Agent call's `effort`, else the session's), which
 Multi passes through untouched and the provider validates.
@@ -335,8 +335,8 @@ record; an uncertain run does not rerun actions blindly. Claude, OpenAI, and Zen
 conversations use Claude Code's compaction without Multi's harness checks;
 Antigravity and Grok compaction remains provider-owned: the summary turn runs
 without native tools, and Multi prepares no summary ahead of time; on a `/compact` the user typed
-(trigger `manual`), Antigravity then runs agy's own `/compact` on the same agy. A native run that ends in Plan with a plan (Antigravity's
-`/plan`) closes with Claude's own `ExitPlanMode` (`harness/plan-approval.ts`). Follow-ups forward the
+(trigger `manual`), Antigravity and Grok then run the CLI's own `/compact` on the same process. A native run that ends in Plan with a plan (Antigravity's
+`/plan`, Grok's declined plan approval) closes with Claude's own `ExitPlanMode` (`harness/plan-approval.ts`). Follow-ups forward the
 newest turn after the last assistant response. If outer history no longer contains
 the saved response, the harness emits a notice and continues on its native record;
 it does not require a matching prompt hash or unique response anchor. Native state
