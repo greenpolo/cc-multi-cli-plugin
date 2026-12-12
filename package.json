@@ -25,6 +25,7 @@
     "test:live:side-requests": "node test/live/native-side-requests.ts",
     "test:live:grok": "node test/live/native-grok.ts",
     "test:live:grok-plan": "node test/live/native-grok-plan.ts",
+    "test:live:grok-subagents": "node test/live/native-grok-subagents.ts",
     "test:live:session": "node test/live/native-session.ts",
     "test:live:desktop": "node test/live/native-session.ts --desktop",
     "format": "biome format --write .",
