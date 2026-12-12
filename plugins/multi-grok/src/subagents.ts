@@ -339,7 +339,10 @@ export class GrokHookServer {
       const input = await readJson(req);
       const session = typeof input.session_id === 'string' ? input.session_id : '';
       const subagents = this.route(session);
-      const answer = subagents ? await subagents.pre(input) : {};
+      let answer: unknown = {};
+      if (subagents) {
+        answer = match[2] === 'post' ? subagents.post(input) : await subagents.pre(input);
+      }
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(answer));
     } catch {
       res.writeHead(400).end();
