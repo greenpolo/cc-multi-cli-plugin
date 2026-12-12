@@ -31,7 +31,7 @@ Claude Code function-hook UI and extensibility rules live in
 | `plugins/multi-openai/src/` | Codex authentication, models, request construction (`gateway-request.ts`), and instructions. |
 | `plugins/multi-zen/src/` | Zen API-key authentication, catalogs, request construction (`gateway-request.ts`), and translations. |
 | `plugins/multi-antigravity/src/` | `agy` CLI harness, models, hooks, requests, permissions, and the Claude stand-in subagents (`stand-ins.ts`). |
-| `plugins/multi-grok/src/` | Grok Build (formerly Cursor) harness: one `grok agent stdio` per conversation over ACP (`acp.ts`), grok's home folder of Multi's own (`home.ts`), models, requests, permissions, and quota. |
+| `plugins/multi-grok/src/` | Grok Build (formerly Cursor) harness: one `grok agent stdio` per conversation over ACP (`acp.ts`), grok's home folder of Multi's own (`home.ts`), Claude subagents through grok's own hooks (`subagents.ts`, `grok-hook.ts`), models, requests, permissions, and quota. |
 | `test/live/` | The tests: opt-in checks against real CLIs and provider services. There are no offline tests. |
 | `scripts/` | Development utilities: banner generation, release versioning (`versioning.ts`), the release CLIs, and the provider-table check. |
 | `.github/workflows/ci.yml` | Runs `npm run check` on Node 24 across Linux, macOS, and Windows. |
@@ -66,7 +66,8 @@ changes to those boundaries need corresponding implementation and verification.
   native run adds are its harness's calls to Claude Code's subagent tools (`claude-tools/`:
   `Agent`, `SendMessage`, `TaskStop`), made for the CLI's own subagent tools: Claude Code
   runs them and the answer returns to the harness. A CLI's own subagent tools stay its own;
-  Claude Code's agents reach it as its own subagent types (Antigravity's stand-ins).
+  Claude Code's agents reach it as its own subagent types (Antigravity's stand-ins,
+  Grok's `claude-<type>` agents).
 - Native state is never rewound, and uncertain actions are never rerun blindly.
 - A native CLI keeps its own MCP servers, subagents and tools; none is hard-blocked. Outside Plan they follow Claude's deny rules and explicit tool lists. Claude's plugins are never copied into a CLI.
 - New bridges isolate session, worker, provider, and workspace state.
@@ -110,6 +111,7 @@ the provider is signed in. For Claude Mods hook or surface changes, also run
 | `npm run test:live:steering` | A Claude main agent redirects a background Antigravity worker mid-run with SendMessage | `agy` and Claude login |
 | `npm run test:live:grok` | Grok Build over ACP: a native write, replay, a follow-up in the same grok, a shell command Claude's rules refuse, shell commands seeing the real home, Esc, and resume in a new grok | Grok Build login |
 | `npm run test:live:grok-plan` | Grok Build's Plan through Claude's `ExitPlanMode` (no file written, no plan left in `~/.cursor/plans`), the approved build, a typed `/compact` running grok's own `/compact`, and a custom agent body as grok's system prompt | Grok Build login |
+| `npm run test:live:grok-subagents` | A Grok main agent's own `spawn_subagent` of `claude-Explore` starts Claude Code's Agent with grok's prompt and grok reports the agent's answer (the test answers for Claude Code); a turn without Claude Code's Agent starts nothing | Grok Build login |
 | `npm run test:live:session` | A plain `claude` session served by the mod: an OpenAI worker, the front door (Remote Control path) once a session installed its certificate, a Bash command without the gateway's variables, and the gateway ending with the session | Claude and Codex login |
 | `npm run test:live:desktop` | The same in a desktop app session (the app's bundled Claude Code and environment) | Claude and Codex login |
 | `npm run test:live:install` | Plugin installation, a session gateway's first run (handshake, `/model` rows, certificate, old launcher removed) and uninstall | None |

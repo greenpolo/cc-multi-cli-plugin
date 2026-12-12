@@ -1,7 +1,7 @@
 import { copyFile, lstat, mkdir, readdir, symlink, unlink } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { atomicWriteFile } from '../../multi-core/src/kit/util.ts';
+import { atomicWriteFile, hookCommand } from '../../multi-core/src/kit/util.ts';
 
 /**
  * grok 2.x reads Claude Code's own setup by default: `~/.claude`'s CLAUDE.md, settings,
@@ -13,7 +13,12 @@ import { atomicWriteFile } from '../../multi-core/src/kit/util.ts';
  * - `HOME`/`USERPROFILE` name that folder, and `GROK_HOME` the real `~/.grok`, which keeps
  *   the sign-in and the person's own grok settings, MCP servers, hooks and plugins.
  * - Its `.claude/settings.json` gives every command grok runs the real home back, so git,
- *   ssh and every other tool find their own settings (measured: `git config --global`).
+ *   ssh and every other tool find their own settings (measured: `git config --global`),
+ *   and holds Multi's hooks on grok's `spawn_subagent` (`grok-hook.ts`, `subagents.ts`).
+ * - Its `.claude/agents` holds Claude Code's agent types as grok agents (`subagents.ts`).
+ *   grok reads home-level hooks and agents only with `GROK_CLAUDE_HOOKS_ENABLED` and
+ *   `GROK_CLAUDE_AGENTS_ENABLED` on; with them on, a project's own Claude hooks and agents
+ *   load only in a folder the person trusted in grok itself (lab, grok 2.0.15).
  * - Its `.cursor` links to everything in the real `~/.cursor` (MCP servers, rules, skills),
  *   so a Cursor setup still loads, except `plans`: grok writes each plan it proposes there,
  *   and a plan here is Claude's to keep (its plan file), not a file in the person's setup.
@@ -25,7 +30,10 @@ export interface GrokHome {
   env: NodeJS.ProcessEnv;
 }
 
-const OFF = ['SKILLS', 'RULES', 'MCPS', 'SESSIONS', 'AGENTS', 'HOOKS'];
+const OFF = ['SKILLS', 'RULES', 'MCPS', 'SESSIONS'];
+const ON = ['AGENTS', 'HOOKS'];
+/** grok waits on a Claude subagent's result inside its PostToolUse hook (seconds). */
+const subagentHookSeconds = 24 * 60 * 60;
 
 export async function prepareGrokHome(
   stateDirectory: string,
@@ -37,9 +45,25 @@ export async function prepareGrokHome(
   const folder = path.join(stateDirectory, 'home');
   await mkdir(path.join(folder, '.claude'), { recursive: true });
   const restored = platform === 'win32' ? { USERPROFILE: real, HOME: real } : { HOME: real };
+  const hook = (event: string, timeout: number) => [
+    {
+      matcher: 'spawn_subagent',
+      hooks: [
+        {
+          type: 'command',
+          command: `${hookCommand(new URL('./grok-hook.ts', import.meta.url), platform)} ${event}`,
+          timeout,
+        },
+      ],
+    },
+  ];
+  const settings = {
+    env: restored,
+    hooks: { PreToolUse: hook('pre', 30), PostToolUse: hook('post', subagentHookSeconds) },
+  };
   await atomicWriteFile(
     path.join(folder, '.claude', 'settings.json'),
-    `${JSON.stringify({ env: restored }, null, 2)}\n`,
+    `${JSON.stringify(settings, null, 2)}\n`,
     { mode: 0o600, platform },
   );
   await mirrorCursor(path.join(real, '.cursor'), path.join(folder, '.cursor'), platform);
@@ -53,8 +77,14 @@ export async function prepareGrokHome(
       GROK_MEMORY: '0',
       GROK_DISABLE_AUTOUPDATER: '1',
       ...Object.fromEntries(OFF.map((name) => [`GROK_CLAUDE_${name}_ENABLED`, '0'])),
+      ...Object.fromEntries(ON.map((name) => [`GROK_CLAUDE_${name}_ENABLED`, '1'])),
     },
   };
+}
+
+/** Where grok reads home-level agents, in the home `prepareGrokHome` made. */
+export function grokAgentsDirectory(env: NodeJS.ProcessEnv): string | undefined {
+  return env.HOME ? path.join(env.HOME, '.claude', 'agents') : undefined;
 }
 
 /** Folders grok writes into that stay in Multi's home. */

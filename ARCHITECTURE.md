@@ -171,7 +171,7 @@ Multi passes through untouched and the provider validates.
 ## Claude subagents in a native CLI
 
 A CLI with its own subagent tools gets Claude Code's subagents as subagents of its own,
-so its model uses the tools it was trained on. Today that is Antigravity: each Claude Code
+so its model uses the tools it was trained on: Antigravity and Grok. For Antigravity each Claude Code
 agent type is an agy agent, `claude-<type>` (a "stand-in", `multi-antigravity/src/stand-ins.ts`).
 
 1. **The provider door** (`server/provider-door.ts`). A provider that declares `door` gets
@@ -205,6 +205,14 @@ subagent a message only between its model calls, so Gemini's `send_message` to a
 ends the held call at once; the message arrives as the stand-in's next call and goes on as
 `SendMessage`. Gemini's kill closes the held call, which becomes `TaskStop`. A stand-in call
 for an invocation Multi did not see is refused in its answer.
+
+Grok Build needs no door (`multi-grok/src/subagents.ts`). Each Claude Code agent type is a
+grok agent file, `claude-<type>`, in Multi's home for grok. grok's own settings hooks on
+`spawn_subagent` (`grok-hook.ts`, reaching a loopback endpoint of the gateway with a secret
+path) do the rest: PreToolUse starts the Claude Code `Agent` with grok's prompt and turns
+grok's child into a one-line no-op; PostToolUse waits for the Claude agent and replaces the
+call's output with its answer, which is what grok's model reads. grok holds the call until
+then, so a Claude subagent runs in the foreground for grok.
 
 ## Execution contracts per provider
 

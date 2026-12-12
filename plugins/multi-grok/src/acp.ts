@@ -16,6 +16,7 @@ import {
   type GrokUsage,
   grokEnvironment,
 } from './cli.ts';
+import { ClaudeSubagents, type ClaudeSubagentTurn, GrokHookServer } from './subagents.ts';
 
 // ---------------------------------------------------------------------------
 // One `grok agent --no-leader stdio` per conversation, driven over ACP: grok's own
@@ -74,6 +75,8 @@ export interface GrokAgentSpec {
   systemPrompt?: string;
   /** Resume this grok session; without it a new one is opened. */
   session?: string;
+  /** The set of Claude agent types written as grok agents, which grok reads as it opens. */
+  agents?: string;
 }
 
 /** Claude's rules for the running turn: a reason when a native call is refused. */
@@ -87,6 +90,8 @@ type ActiveTurn = {
   usage?: Record<string, unknown>;
   /** The plan grok proposed in Plan mode, for Claude's own approval menu. */
   plan?: string;
+  /** Claude subagents grok starts this turn through its own `spawn_subagent`. */
+  subagents?: ClaudeSubagents;
 };
 
 export class GrokAgent {
@@ -189,6 +194,11 @@ export class GrokAgent {
     return this.turn !== undefined;
   }
 
+  /** The running turn's Claude subagents, for grok's hooks. */
+  get subagents(): ClaudeSubagents | undefined {
+    return this.turn?.subagents;
+  }
+
   /** Opens grok's session once: a new one, or the spec's earlier one resumed. */
   open(): Promise<void> {
     this.opened ??= this.openSession();
@@ -258,12 +268,18 @@ export class GrokAgent {
     check: GrokToolCheck;
     signal: AbortSignal;
     onEvent?: (event: GrokStreamEvent) => void;
+    /** Claude Code's Agent, when this turn may start Claude subagents. */
+    claude?: ClaudeSubagentTurn;
   }): Promise<GrokRunResult> {
     if (this.busy) {
       throw new GrokCliError('Grok is already running a turn', 'parse');
     }
     options.signal.throwIfAborted();
-    const turn: ActiveTurn = { onEvent: options.onEvent, check: options.check };
+    const turn: ActiveTurn = {
+      onEvent: options.onEvent,
+      check: options.check,
+      ...(options.claude ? { subagents: new ClaudeSubagents(options.claude) } : {}),
+    };
     this.turn = turn;
     this.stderr = '';
     const cancel = () => this.notify('session/cancel', { sessionId: this.sessionId });
@@ -280,6 +296,7 @@ export class GrokAgent {
       };
     } finally {
       options.signal.removeEventListener('abort', cancel);
+      turn.subagents?.close();
       this.turn = undefined;
     }
   }
@@ -449,7 +466,8 @@ export class GrokAgent {
     }
   }
 
-  private deliver(event: GrokStreamEvent) {
+  private deliver(received: GrokStreamEvent) {
+    const event = withClaudeAnswer(received, this.turn?.subagents);
     if (event.event === 'text' && this.turn?.plan !== undefined) {
       // grok's answer to the declined approval ("what would you like changed?") was
       // addressed to Multi; the person answers in Claude's menu.
@@ -472,6 +490,23 @@ function allowOption(params: unknown): string {
       | undefined;
   const chosen = pick('allow_once') ?? pick('allow_always');
   return typeof chosen?.optionId === 'string' ? chosen.optionId : 'allow-once';
+}
+
+/**
+ * A finished spawn of a Claude subagent: its row shows the Claude agent's answer, which
+ * grok's model read, not grok's no-op child.
+ */
+function withClaudeAnswer(
+  event: GrokStreamEvent,
+  subagents: ClaudeSubagents | undefined,
+): GrokStreamEvent {
+  if (event.event !== 'tool_update' || event.call.status !== 'completed') {
+    return event;
+  }
+  const answer = subagents?.answers.get(event.call.toolCallId);
+  return answer === undefined
+    ? event
+    : { ...event, call: { ...event.call, rawOutput: { output_for_prompt: answer } } };
 }
 
 /** The plan's Markdown without grok's front matter (name, overview, todos). */
@@ -593,6 +628,10 @@ export class GrokAgents {
   private readonly env: () => Promise<NodeJS.ProcessEnv>;
   private readonly idleMs: number;
   private closed = false;
+  /** grok's hooks reach the turn that runs their session here (`subagents.ts`). */
+  private readonly hooks = new GrokHookServer(
+    (session) => [...this.agents.values()].find((agent) => agent.sessionId === session)?.subagents,
+  );
 
   constructor(options: {
     platform: NodeJS.Platform;
@@ -621,7 +660,7 @@ export class GrokAgents {
     // Never two grok processes on one session.
     await this.closing.get(identity);
     signal.throwIfAborted();
-    const env = await this.env();
+    const env = { ...(await this.env()), MULTI_GROK_HOOK: await this.hooks.url() };
     if (this.closed) {
       throw new GrokCliError('Grok processes are closed', 'spawn');
     }
@@ -677,6 +716,7 @@ export class GrokAgents {
 
   async closeAll() {
     this.closed = true;
+    this.hooks.close();
     for (const timer of this.idle.values()) {
       clearTimeout(timer);
     }
@@ -694,6 +734,7 @@ function fits(agent: GrokAgent, spec: GrokAgentSpec) {
     !agent.busy &&
     agent.spec.cwd === spec.cwd &&
     agent.spec.systemPrompt === spec.systemPrompt &&
+    agent.spec.agents === spec.agents &&
     (spec.session === undefined || agent.sessionId === spec.session)
   );
 }

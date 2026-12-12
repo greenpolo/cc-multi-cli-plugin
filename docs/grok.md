@@ -48,6 +48,19 @@ sessions stay in the real `~/.grok`, your Cursor setup (rules, MCP servers, skil
 linked from the real `~/.cursor` (all but its `plans` folder), and shell commands grok runs still see your real home
 folder. grok's own memory and self-update are off in these runs.
 
+## Claude subagents
+
+With a Grok model as the main agent, Claude Code's agent types (yours and the built-ins)
+are grok subagents named `claude-<type>`. When grok starts one with its own
+`spawn_subagent`, Multi starts the real Claude Code subagent with grok's prompt, as its own
+Agent call (its row, permissions and transcript are Claude Code's), and hands the agent's
+answer back to grok as the subagent's result. grok's own subagents stay grok's. Workers,
+Plan and compaction turns start no Claude subagents.
+
+This uses grok's own home-level hooks and agents (`~/.grok/multi-harness/home/.claude`).
+With them on, grok also runs a project's own Claude hooks and agents, but only in a folder
+you trusted in grok itself, as grok does outside Multi.
+
 ## Execution and permissions
 
 Claude's permission mode and tool rules apply to each turn; nothing is written to your
@@ -122,7 +135,8 @@ Multi never rewrites grok's session files.
 ## Limits
 
 Grok Build's CLI is young: its protocol and tool names can change between releases.
-grok's interactive question tool has no answer path in this bridge, and grok's own
-subagents run as grok's; Claude's agent types do not reach grok yet. Images, PDF
+grok's interactive question tool has no answer path in this bridge. A Claude subagent
+runs in the foreground for grok even when grok asked for a background one, and grok's
+own child still makes one short model call. Images, PDF
 attachments, strict output schemas, explicit tool choice and stop sequences are not
 supported.

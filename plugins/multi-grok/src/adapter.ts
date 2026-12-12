@@ -57,6 +57,8 @@ const adapter: ProviderAdapter = {
       worker: { defaultId: () => grokDefaultWorkerModel(models) },
       harness,
       displayTools: GROK_TOOLS,
+      // Offered Claude Code's Agent, grok's own spawn_subagent starts Claude subagents.
+      claudeTools: true,
       usage: grokUsageReader(grokHome),
     };
   },
