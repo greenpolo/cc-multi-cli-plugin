@@ -109,6 +109,7 @@ the provider is signed in. For Claude Mods hook or surface changes, also run
 | `npm run test:live:side-requests` | Claude Code's next-prompt suggestion on an Antigravity model gets an empty answer without reaching agy, and the next turn sees no history change | `agy` login |
 | `npm run test:live:steering` | A Claude main agent redirects a background Antigravity worker mid-run with SendMessage | `agy` and Claude login |
 | `npm run test:live:grok` | Grok Build over ACP: a native write, replay, a follow-up in the same grok, a shell command Claude's rules refuse, shell commands seeing the real home, Esc, and resume in a new grok | Grok Build login |
+| `npm run test:live:grok-plan` | Grok Build's Plan through Claude's `ExitPlanMode` (no file written, no plan left in `~/.cursor/plans`), the approved build, a typed `/compact` running grok's own `/compact`, and a custom agent body as grok's system prompt | Grok Build login |
 | `npm run test:live:session` | A plain `claude` session served by the mod: an OpenAI worker, the front door (Remote Control path) once a session installed its certificate, a Bash command without the gateway's variables, and the gateway ending with the session | Claude and Codex login |
 | `npm run test:live:desktop` | The same in a desktop app session (the app's bundled Claude Code and environment) | Claude and Codex login |
 | `npm run test:live:install` | Plugin installation, a session gateway's first run (handshake, `/model` rows, certificate, old launcher removed) and uninstall | None |

@@ -164,3 +164,25 @@ function validateNativeMessages(body: MessagesRequest, provider: string): void {
     throw new Error(`${provider} requires a valid thinking configuration`);
   }
 }
+
+/**
+ * The instructions the user typed after `/compact`, which Claude Code puts at the end of its
+ * summary request under "Additional Instructions:". agy's own `/compact` takes them too.
+ */
+export function compactInstructions(body: MessagesRequest): string {
+  const last = body.messages?.at(-1);
+  const content = last?.role === 'user' ? last.content : undefined;
+  const text =
+    typeof content === 'string'
+      ? content
+      : (content ?? [])
+          .map((block) => (block.type === 'text' ? (block.text ?? '') : ''))
+          .join('\n');
+  const marker = text.lastIndexOf('Additional Instructions:');
+  if (marker === -1) {
+    return '';
+  }
+  const rest = text.slice(marker + 'Additional Instructions:'.length);
+  const end = rest.search(/\n\s*\n(?:For this reply only|Keep this part)/);
+  return (end === -1 ? rest : rest.slice(0, end)).trim().slice(0, 4000);
+}

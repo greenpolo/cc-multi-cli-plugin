@@ -95,6 +95,13 @@ export function observeGrokEvent(event: GrokStreamEvent, tracker: NativeActionTr
       output: grokOutput(call) || 'done',
       error: false,
     });
+  } else if (call.status === 'failed' && isPlanApproval(call)) {
+    // Multi declined grok's own approval on purpose: the plan goes to Claude's menu.
+    tracker.finish(call.toolCallId, {
+      outcome: 'done',
+      output: "Plan sent to Claude Code's approval menu",
+      error: false,
+    });
   } else if (call.status === 'failed') {
     const detail = grokOutput(call);
     const refused = /denied by permission policy/i.test(detail);
@@ -104,6 +111,14 @@ export function observeGrokEvent(event: GrokStreamEvent, tracker: NativeActionTr
       error: true,
     });
   }
+}
+
+/**
+ * grok's plan-approval call (`exit_plan_mode`, titled `CreatePlan` on grok 2.0.15). Its
+ * failed update after a declined approval is titled `CreatePlan (The user wants to revise…)`.
+ */
+function isPlanApproval(call: GrokToolCall): boolean {
+  return call.toolName === 'exit_plan_mode' || Boolean(call.title?.startsWith('CreatePlan'));
 }
 
 function startCall(call: GrokToolCall, tracker: NativeActionTracker) {

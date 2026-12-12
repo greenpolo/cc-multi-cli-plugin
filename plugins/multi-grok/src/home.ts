@@ -1,4 +1,4 @@
-import { mkdir, readlink, symlink } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, readdir, symlink, unlink } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { atomicWriteFile } from '../../multi-core/src/kit/util.ts';
@@ -14,7 +14,9 @@ import { atomicWriteFile } from '../../multi-core/src/kit/util.ts';
  *   the sign-in and the person's own grok settings, MCP servers, hooks and plugins.
  * - Its `.claude/settings.json` gives every command grok runs the real home back, so git,
  *   ssh and every other tool find their own settings (measured: `git config --global`).
- * - Its `.cursor` is the real `~/.cursor`, so a Cursor setup (MCP servers, rules) still loads.
+ * - Its `.cursor` links to everything in the real `~/.cursor` (MCP servers, rules, skills),
+ *   so a Cursor setup still loads, except `plans`: grok writes each plan it proposes there,
+ *   and a plan here is Claude's to keep (its plan file), not a file in the person's setup.
  */
 export interface GrokHome {
   /** The folder grok sees as its home. */
@@ -40,7 +42,7 @@ export async function prepareGrokHome(
     `${JSON.stringify({ env: restored }, null, 2)}\n`,
     { mode: 0o600, platform },
   );
-  await linkCursor(path.join(real, '.cursor'), path.join(folder, '.cursor'), platform);
+  await mirrorCursor(path.join(real, '.cursor'), path.join(folder, '.cursor'), platform);
   return {
     folder,
     env: {
@@ -55,14 +57,62 @@ export async function prepareGrokHome(
   };
 }
 
-/** A link to the real `~/.cursor`; without one, grok runs without the Cursor setup. */
-async function linkCursor(target: string, link: string, platform: NodeJS.Platform) {
-  const existing = await readlink(link).catch(() => undefined);
-  if (existing !== undefined) {
+/** Folders grok writes into that stay in Multi's home. */
+const OWN = new Set(['plans']);
+
+/**
+ * `.cursor` as a folder of links into the real `~/.cursor`, refreshed at each start so a
+ * new rule or MCP server reaches grok. (Releases before this linked the whole folder.)
+ */
+async function mirrorCursor(real: string, mirror: string, platform: NodeJS.Platform) {
+  const entries = await readdir(real, { withFileTypes: true }).catch(() => undefined);
+  if (!entries) {
     return;
   }
-  // A junction needs no Windows developer mode; elsewhere it is an ordinary link.
-  await symlink(target, link, platform === 'win32' ? 'junction' : 'dir').catch(() => {
-    // No ~/.cursor, or a folder already there: grok then reads none or that one.
+  const existing = await lstat(mirror).catch(() => undefined);
+  if (existing?.isSymbolicLink()) {
+    await unlink(mirror);
+  }
+  await mkdir(mirror, { recursive: true });
+  for (const entry of entries) {
+    if (OWN.has(entry.name)) {
+      continue;
+    }
+    await linkEntry(path.join(real, entry.name), path.join(mirror, entry.name), {
+      directory: entry.isDirectory(),
+      platform,
+    });
+  }
+}
+
+async function linkEntry(
+  target: string,
+  link: string,
+  { directory, platform }: { directory: boolean; platform: NodeJS.Platform },
+) {
+  const present = await lstat(link).catch(() => undefined);
+  if (present?.isFile()) {
+    // A copy (no file-link rights) is refreshed when the person's file is newer.
+    const source = await lstat(target).catch(() => undefined);
+    if (source && source.mtimeMs > present.mtimeMs) {
+      await copyFile(target, link).catch(() => {
+        // The older copy stays; grok reads that one.
+      });
+    }
+    return;
+  }
+  if (present) {
+    return;
+  }
+  // A junction needs no Windows developer mode; a file link there may, so a file that
+  // cannot be linked is copied, and re-copied at a later start once the original is newer.
+  const folderType = platform === 'win32' ? 'junction' : 'dir';
+  const type = directory ? folderType : 'file';
+  await symlink(target, link, type).catch(async () => {
+    if (!directory) {
+      await copyFile(target, link).catch(() => {
+        // An unreadable file stays out of grok's view, as it would be unreadable there.
+      });
+    }
   });
 }

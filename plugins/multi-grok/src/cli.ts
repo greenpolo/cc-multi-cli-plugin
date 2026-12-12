@@ -34,6 +34,8 @@ export interface GrokResult {
   turns?: number;
   /** The last model call's context, in tokens. */
   context?: number;
+  /** The plan grok proposed in Plan mode (its approval request), Markdown. */
+  plan?: string;
 }
 
 export type GrokStreamEvent =
