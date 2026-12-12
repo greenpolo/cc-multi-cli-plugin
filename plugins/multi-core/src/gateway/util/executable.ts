@@ -90,22 +90,6 @@ class UnsafeCommandArgumentError extends Error {
   }
 }
 
-/**
- * Whether `value` may travel as a command-line argument to this executable on
- * this platform. Only a non-shim `.cmd`/`.bat` launcher restricts arguments.
- */
-export function argvSafe(
-  executable: string,
-  value: string,
-  platform = process.platform,
-  shimOptions: ExecutableInvocationOptions = {},
-): boolean {
-  if (platform !== 'win32' || !/\.(?:cmd|bat)$/i.test(executable)) {
-    return true;
-  }
-  return resolveNpmShimTarget(executable, shimOptions) !== undefined || isCmdSafeArgument(value);
-}
-
 /** Invoke Windows command shims without shell:true, preserving argument boundaries. */
 export function executableInvocation(
   executable: string,

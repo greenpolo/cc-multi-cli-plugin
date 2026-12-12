@@ -6,8 +6,8 @@ import {
   type LoadedProvider,
   loadProviders,
 } from '../gateway/providers/adapter.ts';
-import { successorOf } from '../gateway/providers/provider.ts';
 import { readHarnessSettings } from '../gateway/providers/harness-settings.ts';
+import { successorOf } from '../gateway/providers/provider.ts';
 import type { LaunchSettings } from './picker.ts';
 
 /** The connected providers by name, in display order. */

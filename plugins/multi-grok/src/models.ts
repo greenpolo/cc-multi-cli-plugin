@@ -1,23 +1,33 @@
 import { execFile } from 'node:child_process';
+import os from 'node:os';
 import { promisify } from 'node:util';
 import type { Effort } from '../../multi-core/src/kit/adapter.ts';
-import { executableInvocation, resolveExecutable } from '../../multi-core/src/kit/util.ts';
+import {
+  executableInvocation,
+  isRecord,
+  resolveExecutable,
+} from '../../multi-core/src/kit/util.ts';
+import { GrokAgent } from './acp.ts';
 import { grokEnvironment } from './cli.ts';
 
-/**
- * `grok models` prints a bulleted catalog, one model per line, with the account
- * default marked. Claude's effort scale is a subset of the CLI's: `none` and
- * `minimal` exist natively but have no Claude row, so they are never selectable.
- */
-const GROK_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const satisfies readonly Effort[];
+/** Claude's effort scale, lowest first; a model offers some of these. */
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const satisfies readonly Effort[];
 
-const CATALOG_LINE = /^\s*[*-]\s+([a-z0-9][a-z0-9.-]*)(\s+\(default\))?\s*$/;
+/**
+ * The rows `/model` shows when `MULTI_GROK_MODELS` picks none: Auto, Grok's newest and
+ * Cursor's own model. Every other model the account has stays reachable as
+ * `multi/grok/<id>`; a full list of ~57 rows would bury the picker, and short ids such as
+ * `gemini-…` or `gpt-…` would collide with the providers that own those models.
+ */
+const DEFAULT_ROWS = ['default', 'grok-4.7', 'composer-2.5'];
 
 export interface GrokModel {
   id: string;
   model: string;
   label: string;
   default: boolean;
+  /** The efforts the model takes, as Claude spells them; empty when it takes none. */
+  efforts: Effort[];
 }
 
 export interface GrokSelection {
@@ -29,90 +39,96 @@ function route(id: string): string {
   return `multi/grok/${id}`;
 }
 
-function label(id: string): string {
-  const rest = id.replace(/^grok-/, '');
-  if (rest === id) {
-    return id;
+function modelEntry(value: unknown, current: unknown): GrokModel | undefined {
+  if (!isRecord(value) || typeof value.modelId !== 'string' || !value.modelId) {
+    return undefined;
   }
-  return `Grok ${rest.replaceAll('-', ' ')}`;
+  const meta = isRecord(value._meta) ? value._meta : {};
+  const offered = Array.isArray(meta.reasoningEfforts) ? meta.reasoningEfforts : [];
+  const ids = new Set(offered.map((entry) => (isRecord(entry) ? entry.id : undefined)));
+  return {
+    id: value.modelId,
+    model: route(value.modelId),
+    label: typeof value.name === 'string' && value.name ? value.name : value.modelId,
+    default: value.modelId === current,
+    efforts: meta.supportsReasoningEffort === false ? [] : EFFORTS.filter((e) => ids.has(e)),
+  };
 }
 
-function parseGrokModels(output: string): GrokModel[] {
-  const models = new Map<string, GrokModel>();
-  for (const line of output.split('\n')) {
-    const match = CATALOG_LINE.exec(line.replace(/\r$/, ''));
-    if (!match) {
-      continue;
-    }
-    const [, id, marker] = match;
-    models.set(id, {
-      id,
-      model: route(id),
-      label: label(id),
-      default: Boolean(marker),
-    });
+/** The models in ACP `initialize`'s answer (`_meta.modelState`). */
+function parseGrokModels(answer: unknown): GrokModel[] {
+  const meta = isRecord(answer) && isRecord(answer._meta) ? answer._meta : {};
+  const state = isRecord(meta.modelState) ? meta.modelState : {};
+  const listed = Array.isArray(state.availableModels) ? state.availableModels : [];
+  const models = listed.flatMap((entry) => modelEntry(entry, state.currentModelId) ?? []);
+  if (!models.length) {
+    throw new Error('Grok listed no models; run grok login, then start a new session.');
   }
-  if (!models.size) {
-    throw new Error('Grok returned no recognized model catalog; run grok models.');
-  }
-  return [...models.values()];
+  return models;
 }
 
 export interface GrokModelDiscoveryOptions {
   platform?: NodeJS.Platform;
   env?: NodeJS.ProcessEnv;
-  executable?: string;
   execFile?: typeof execFile;
-  exists?: (filename: string) => boolean;
 }
 
-export async function discoverGrokModels(
-  options: GrokModelDiscoveryOptions = {},
-): Promise<GrokModel[]> {
+/** Signed in: `grok whoami` says "Logged in as …", signed out "Not logged in". */
+async function signedIn(options: GrokModelDiscoveryOptions, env: NodeJS.ProcessEnv) {
   const platform = options.platform ?? process.platform;
-  const environment = grokEnvironment(options.env);
   const invocation = executableInvocation(
-    resolveExecutable('grok', {
-      platform,
-      env: environment,
-      configuredPath: options.executable,
-      exists: options.exists,
-    }),
-    ['models'],
+    resolveExecutable('grok', { platform, env }),
+    ['whoami'],
     platform,
-    environment,
+    env,
   );
   const { stdout } = await promisify(options.execFile ?? execFile)(
     invocation.command,
     invocation.args,
-    {
-      timeout: 15000,
-      maxBuffer: 1024 * 1024,
-      env: environment,
-      ...invocation.options,
-    },
+    { timeout: 15000, maxBuffer: 1024 * 1024, env, ...invocation.options },
   );
-  return parseGrokModels(stdout);
+  return !/not logged in/i.test(stdout);
 }
 
-/** Restrict Grok rows without hiding the other providers. */
-/** The model a `Grok` worker runs when the Agent call names none: the CLI's default. */
+/** The account's models, from grok's own ACP handshake; signed out, none. */
+export async function discoverGrokModels(
+  options: GrokModelDiscoveryOptions & { home: NodeJS.ProcessEnv },
+): Promise<GrokModel[]> {
+  const env = grokEnvironment({ ...options.env, ...options.home });
+  if (!(await signedIn(options, env))) {
+    throw new Error('Grok Build is signed out; run grok login, then start a new session.');
+  }
+  const agent = new GrokAgent(
+    { cwd: os.tmpdir() },
+    { identity: 'catalog', env: options.home, platform: options.platform },
+  );
+  try {
+    return parseGrokModels(await agent.initialize());
+  } finally {
+    await agent.close();
+  }
+}
+
+/** The model a Grok worker runs when the Agent call names none: the account's default. */
 export function grokDefaultWorkerModel(models: readonly GrokModel[]): string | undefined {
-  return models.find((model) => model.default)?.id;
+  return (models.find((model) => model.default) ?? models[0])?.id;
 }
 
 export function grokPickerOptions(models: readonly GrokModel[], selection?: string): GrokModel[] {
-  if (selection === undefined) {
-    return [...models].sort((left, right) => Number(right.default) - Number(left.default));
+  const wanted =
+    selection === undefined
+      ? DEFAULT_ROWS.filter((id) => models.some((model) => model.id === id))
+      : [
+          ...new Set(
+            selection
+              .split(',')
+              .map((id) => id.trim())
+              .filter(Boolean),
+          ),
+        ];
+  if (!wanted.length) {
+    return models.filter((model) => model.default).slice(0, 1);
   }
-  const wanted = [
-    ...new Set(
-      selection
-        .split(',')
-        .map((id) => id.trim())
-        .filter(Boolean),
-    ),
-  ];
   return wanted.map((id) => {
     const option = models.find((model) => model.id === id);
     if (!option) {
@@ -122,6 +138,19 @@ export function grokPickerOptions(models: readonly GrokModel[], selection?: stri
   });
 }
 
+/**
+ * The effort a model runs at: the one asked for, else the nearest it offers below it, else
+ * its lowest. A model that takes no effort runs at its own.
+ */
+function effortFor(model: GrokModel, effort: unknown): Effort | undefined {
+  const asked = EFFORTS.indexOf(effort as Effort);
+  if (asked < 0 || !model.efforts.length) {
+    return undefined;
+  }
+  const below = model.efforts.filter((offered) => EFFORTS.indexOf(offered) <= asked);
+  return below.at(-1) ?? model.efforts[0];
+}
+
 export function selectGrokModel(
   models: readonly GrokModel[],
   model: string | undefined,
@@ -129,16 +158,8 @@ export function selectGrokModel(
 ): GrokSelection {
   const row = models.find((option) => option.model === model);
   if (!row) {
-    throw new Error('Unknown Grok model; run grok models for native selections.');
+    throw new Error('Unknown Grok model; pick one in /model.');
   }
-  if (effort === undefined) {
-    return { model: row };
-  }
-  const supported = GROK_EFFORTS.find((value) => value === effort);
-  if (!supported) {
-    throw new Error(
-      `Grok does not support effort ${String(effort)}. Reset /effort to auto for its native default.`,
-    );
-  }
-  return { model: row, effort: supported };
+  const chosen = effortFor(row, effort);
+  return chosen ? { model: row, effort: chosen } : { model: row };
 }

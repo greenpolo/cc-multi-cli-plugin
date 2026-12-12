@@ -4,10 +4,9 @@
 export type { TaskNotice } from '../gateway/claude-tools/notices.ts';
 export type { AgentType, OfferedTools, ToolAnswer } from '../gateway/claude-tools/offer.ts';
 export type { CliTurn } from '../gateway/harness/cli.ts';
-export { boundedWait, CliHarness, digest, harnessFailure } from '../gateway/harness/cli.ts';
-export { archiveHarnessReply, commitHarnessResponse } from '../gateway/harness/completion.ts';
-export type { HarnessEvent, HarnessExchange } from '../gateway/harness/exchange.ts';
-export { ExchangeRegistry, replayPersisted } from '../gateway/harness/exchange.ts';
+export { CliHarness, digest, harnessFailure } from '../gateway/harness/cli.ts';
+export { commitHarnessResponse } from '../gateway/harness/completion.ts';
+export type { HarnessExchange } from '../gateway/harness/exchange.ts';
 export type { RunMailbox } from '../gateway/harness/mailbox.ts';
 export {
   continuation,
@@ -19,31 +18,13 @@ export {
   terminalSuffix,
   writeNotices,
 } from '../gateway/harness/notices.ts';
-export {
-  NativeCliError,
-  nativeEnvironment,
-  promptArgumentLimitBytes,
-  promptArgvSafe,
-  runNativeCli,
-} from '../gateway/harness/process.ts';
-export type { NativeActionKind, NativeProgressObserver } from '../gateway/harness/progress.ts';
+export { NativeCliError, nativeEnvironment } from '../gateway/harness/process.ts';
+export type { NativeActionKind } from '../gateway/harness/progress.ts';
 export { NativeActionTracker } from '../gateway/harness/progress.ts';
-export { prepareNativePrompt, withoutClaudeCatalogues } from '../gateway/harness/prompt.ts';
+export { prepareNativePrompt } from '../gateway/harness/prompt.ts';
 export type { HarnessUsageFields } from '../gateway/harness/response.ts';
 export { HarnessModelCalls, HarnessResponse } from '../gateway/harness/response.ts';
-export type {
-  ContentBlockCheck,
-  HarnessSession,
-  HarnessSessionBase,
-  HarnessTurnLease,
-} from '../gateway/harness/session.ts';
-export {
-  HarnessSessionStore,
-  isHash,
-  readJson,
-  textContentBlock,
-} from '../gateway/harness/session.ts';
-export type { DerivedMirror } from '../gateway/mod/display-rows.ts';
+export type { HarnessSession, HarnessSessionBase } from '../gateway/harness/session.ts';
 export type {
   DoorAccess,
   DoorKey,

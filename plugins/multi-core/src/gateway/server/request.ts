@@ -6,7 +6,12 @@ import type { ToolAnswer } from '../claude-tools/offer.ts';
 import type { NativeHarness } from '../harness/native-harness.ts';
 import { MOD_KEY_HEADER, type ModSessionKeys } from '../mod/keys.ts';
 import type { PermissionContext } from '../providers/mode-hook.ts';
-import { harnessProvider, providerManifest, providerOf, successorOf } from '../providers/provider.ts';
+import {
+  harnessProvider,
+  providerManifest,
+  providerOf,
+  successorOf,
+} from '../providers/provider.ts';
 import { isRecord } from '../util/record.ts';
 import { FRONT_DOOR_HOST, viaFrontDoor } from './front-door.ts';
 import type { MessagesRequest, TerminalEmit } from './messages.ts';

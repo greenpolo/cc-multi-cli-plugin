@@ -5,7 +5,6 @@
 
 export type { ProviderUsageReader } from '../gateway/mod/provider-usage.ts';
 export type { ProviderAdapter } from '../gateway/providers/adapter.ts';
-export type { WorkerPermissions } from '../gateway/providers/agent-definitions.ts';
 export {
   mergePermissions,
   nativeMode,

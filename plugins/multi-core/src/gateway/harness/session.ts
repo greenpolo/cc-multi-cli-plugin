@@ -53,7 +53,7 @@ const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(va
  */
 export type ContentBlockCheck = (block: Record<string, unknown>) => boolean;
 
-export const textContentBlock: ContentBlockCheck = (block) =>
+const textContentBlock: ContentBlockCheck = (block) =>
   block.type === 'text' && typeof block.text === 'string';
 
 /** A display row the gateway wrote for a native action (see `display-rows.ts`). */
@@ -423,7 +423,7 @@ export async function atomicJson(
   await atomicWriteFile(file, JSON.stringify(value), { mode: 0o600, platform });
 }
 
-export function isHash(value: unknown): value is string {
+function isHash(value: unknown): value is string {
   return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
 }
 

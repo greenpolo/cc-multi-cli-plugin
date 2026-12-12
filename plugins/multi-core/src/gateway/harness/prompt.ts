@@ -39,7 +39,7 @@ const CATALOGUES: readonly RegExp[] = [
  * The forwarded prompt: catalogues out, instructions in. A CLI offered Claude Code's
  * Agent tool keeps the agent types, which that tool's description refers to.
  */
-export function withoutClaudeCatalogues(text: string, keepAgentTypes = false): string {
+function withoutClaudeCatalogues(text: string, keepAgentTypes = false): string {
   return text.replace(SYSTEM_REMINDER, (block) =>
     CATALOGUES.some(
       (catalogue) => !(keepAgentTypes && catalogue === AGENT_TYPES) && catalogue.test(block),
