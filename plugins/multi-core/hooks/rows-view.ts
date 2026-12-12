@@ -166,7 +166,7 @@ function textLines(value: string): string[] {
   return value === '' ? [] : lines;
 }
 
-/** How many lines a read returned: `agy` reports `2 lines, 6 bytes`, Cursor the content. */
+/** How many lines a read returned: `agy` reports `2 lines, 6 bytes`, others the content. */
 function readCount(output: string): number {
   const reported = /^(\d+) lines?\b/.exec(output.trim());
   return reported ? Number(reported[1]) : textLines(output).length;
@@ -284,8 +284,8 @@ function editSummary(added: number, removed: number): Part[] {
 }
 
 /**
- * The counts an edit reported without a diff (Cursor's `+1 -1 lines` when its
- * result carries `linesAdded`/`linesRemoved` and no `diffString`).
+ * The counts an edit reported without a diff (`+1 -1 lines`, as the former Cursor
+ * provider's saved rows carry).
  */
 function reportedCounts(output: string) {
   const match = /^(?:\+(\d+))? ?(?:-(\d+))? lines$/.exec(output.trim());

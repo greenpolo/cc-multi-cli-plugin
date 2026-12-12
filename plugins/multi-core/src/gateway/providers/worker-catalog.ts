@@ -65,7 +65,7 @@ function parseProviderModel(model: string): { provider: string; id: string } | u
 }
 
 /**
- * Group picker rows by provider. A Cursor parameter preset (`multi/cursor/<id>/<params>`)
+ * Group picker rows by provider. A parameter preset (`multi/<provider>/<id>/<params>`)
  * is not a worker model: its parameters, effort among them, are not part of a model name.
  */
 export function buildWorkerCatalog(

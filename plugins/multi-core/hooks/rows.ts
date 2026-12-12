@@ -16,7 +16,7 @@ import { rememberBounded } from './state.ts';
 /**
  * Native harness actions as Claude Code tool rows.
  *
- * Cursor, Antigravity and Grok run their own tools. The gateway writes each
+ * Antigravity and Grok run their own tools. The gateway writes each
  * finished native action into the harness's reply as a tool_use block named after
  * the native tool (`mcp__multi-core__run_command`), with the input of the built-in
  * it mirrors, the native parameters under `native` and a one-time token, so the
@@ -37,7 +37,7 @@ const maximumTools = 160;
 const maximumRemembered = 512;
 const reminder = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
 const description =
-  'Display row for a native Cursor, Antigravity or Grok action. Only the Multi gateway ' +
+  'Display row for a native Antigravity or Grok action. Only the Multi gateway ' +
   'originates it; it is not a tool a model can call.';
 const refusal =
   'This is a display row for a native harness action. Only the Multi gateway originates it; ' +

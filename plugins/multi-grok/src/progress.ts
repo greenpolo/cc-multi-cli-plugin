@@ -12,6 +12,15 @@ const kinds: Record<string, NativeActionKind> = {
   execute: 'shell',
 };
 
+// Tools whose ACP kind is missing or `other` (grok 2.0.15 reports `write` so).
+const toolKinds: Record<string, NativeActionKind> = {
+  write: 'edit',
+  search_replace: 'edit',
+  Delete: 'edit',
+  read_file: 'read',
+  run_terminal_command: 'shell',
+};
+
 /** The text a tool update carries in its content blocks. */
 function grokContentText(content: unknown): string {
   if (!Array.isArray(content)) {
@@ -98,7 +107,8 @@ export function observeGrokEvent(event: GrokStreamEvent, tracker: NativeActionTr
 }
 
 function startCall(call: GrokToolCall, tracker: NativeActionTracker) {
-  const kind = (call.kind && kinds[call.kind]) || 'other';
+  const kind =
+    (call.kind && kinds[call.kind]) || (call.toolName && toolKinds[call.toolName]) || 'other';
   const changed = kind === 'edit' ? editedPath(call) : undefined;
   tracker.start(call.toolCallId, {
     kind,

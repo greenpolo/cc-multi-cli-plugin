@@ -121,7 +121,11 @@ try {
   const started = Date.now();
   setTimeout(() => stop.abort(new Error('stopped by the test')), 4000);
   await assert.rejects(
-    ask('Count slowly from 1 to 400, one number per line, explaining each.', context, stop.signal),
+    ask(
+      'Write an 800-word short story about a lighthouse keeper. Use no tools.',
+      context,
+      stop.signal,
+    ),
   );
   history.pop();
   assert(Date.now() - started < 20000, 'Stopping a turn took too long');

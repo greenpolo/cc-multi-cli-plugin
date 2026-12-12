@@ -33,7 +33,7 @@ Maintainers cut releases with `npm run release`; see
 
 Changes to live integrations also need the relevant opt-in checks listed in
 [AGENTS.md](AGENTS.md#verification). These use real accounts and may spend provider
-usage. Keep probes bounded; Cursor checks must explicitly disable Fast mode.
+usage. Keep probes bounded and never use Fast models.
 Describe checks you could not run and why in the pull request.
 
 For Claude Mods hook or surface changes, also run `npm run typecheck:mod`. It

@@ -4,6 +4,32 @@ Entries record changes when they were made, including superseded decisions.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 [README.md](README.md) for current capabilities.
 
+## Unreleased
+
+- **Cursor is now Grok Build.** Cursor renamed itself Grok Build on 2026-11-30 and ships
+  one `grok` CLI for Grok, Composer and the rest of the plan's models. The `multi-cursor`
+  plugin and the Cursor SDK are gone; `multi-grok` covers both, signed in with
+  `grok login`. A `multi/cursor/...` model now says to pick a Grok Build model in
+  `/model`. Multi no longer reads Cursor's login to call its private usage API: `/quota`
+  shows what `grok usage` prints.
+
+- **One grok per conversation.** Multi keeps a `grok agent stdio` open per conversation
+  and talks to it over ACP, grok's own editor protocol, instead of starting grok for
+  every turn. Follow-ups reach a warm grok, model, effort and Plan changes apply without
+  a restart, Esc cancels the turn inside grok, and an idle grok closes after ten minutes
+  and resumes later. Plan runs in grok's own Plan mode; other modes run as Bypass, and
+  grok asks Multi before each tool call so tools Claude's rules leave out are refused.
+
+- **grok no longer loads Claude Code's plugins.** grok reads `~/.claude` by default, which
+  pulled Claude Code's plugins, hooks and `CLAUDE.md` into every Grok run, Multi's own
+  hooks included. grok now runs with a home folder of Multi's own; your grok login,
+  settings and sessions, your Cursor rules and MCP servers, and the home folder shell
+  commands see stay as they were.
+
+- **Grok Build models come from grok.** The picker shows Auto, `grok-4.7` and
+  `composer-2.5` by default (`MULTI_GROK_MODELS` changes them), and `/effort` uses the
+  efforts each model offers.
+
 ## 0.5.0 — 2026-12-07
 
 Multi runs from plain claude; Gemini as main agent with native plan, compaction, streaming and Claude subagents

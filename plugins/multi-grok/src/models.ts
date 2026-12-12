@@ -15,7 +15,7 @@ const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const satisfies rea
 
 /**
  * The rows `/model` shows when `MULTI_GROK_MODELS` picks none: Auto, Grok's newest and
- * Cursor's own model. Every other model the account has stays reachable as
+ * Composer (the model Cursor made). Every other model the account has stays reachable as
  * `multi/grok/<id>`; a full list of ~57 rows would bury the picker, and short ids such as
  * `gemini-…` or `gpt-…` would collide with the providers that own those models.
  */

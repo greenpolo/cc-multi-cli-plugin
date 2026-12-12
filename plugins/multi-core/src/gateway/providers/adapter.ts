@@ -59,7 +59,7 @@ export interface ConnectedProvider {
   usage?: ProviderUsageReader;
 }
 
-/** A command a provider owns, such as `--cursor-login` (`/multi-core:login`). */
+/** A command a provider owns, such as `--openai-login` (`/multi-core:login`). */
 interface ProviderCommand {
   help: string;
   run(): Promise<void>;

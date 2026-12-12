@@ -4,7 +4,7 @@
 
 Read [ARCHITECTURE.md](ARCHITECTURE.md) and [README.md](README.md) first. Setup
 and provider details live in [docs/installation.md](docs/installation.md),
-[docs/openai.md](docs/openai.md), [docs/cursor.md](docs/cursor.md),
+[docs/openai.md](docs/openai.md),
 [docs/zen.md](docs/zen.md), [docs/antigravity.md](docs/antigravity.md), [docs/grok.md](docs/grok.md),
 [docs/permissions.md](docs/permissions.md), and [docs/platform-support.md](docs/platform-support.md).
 Claude Code function-hook UI and extensibility rules live in
@@ -23,16 +23,15 @@ Claude Code function-hook UI and extensibility rules live in
 | `plugins/multi-core/src/gateway/mod/` | Claude Mods control-plane routes (`routes.ts`, `bridge.ts`), the per-session mod key (`keys.ts`), native action display rows (`display-rows.ts`), receipts, and usage (`usage.ts`, `provider-usage.ts`). |
 | `plugins/multi-core/src/gateway/providers/` | The provider table read from the manifests (`provider.ts`: `providerOf`); `nativeSpelling` (`spelling.ts`); the adapter contract and loader (`adapter.ts`); Claude Code's agent definitions and the models any of them can run on (`agent-definitions.ts`, `worker-catalog.ts`, `worker-models.ts`); one permission record per session (`mode-hook.ts`); and what a native run takes from Claude's settings (`harness-settings.ts`: `readHarnessSettings`, `mergePermissions`, `nativeMode`, `nativeRules`). |
 | `plugins/multi-core/src/gateway/direct/` | The contract through which direct providers build their own requests (`request.ts`), Responses translation and SSE reader (`responses.ts`), conversation normalization, tool aliases, and token estimates. |
-| `plugins/multi-core/src/gateway/harness/` | Shared by Cursor, Antigravity and Grok: the harness contract (`native-harness.ts`), session store, exchange registry, response builder, completion, notices, hand-back, and failure classifier; and, for Antigravity and Grok, the CLI harness base (`cli.ts`), process runner (`process.ts`), and text prompt preparation. |
+| `plugins/multi-core/src/gateway/harness/` | Shared by Antigravity and Grok: the harness contract (`native-harness.ts`), session store, exchange registry, response builder, completion, notices, hand-back, and failure classifier; and, for Antigravity and Grok, the CLI harness base (`cli.ts`), process runner (`process.ts`), and text prompt preparation. |
 | `plugins/multi-core/src/gateway/claude-tools/` | Claude Code's subagent tools as a harness calls them for its CLI (`offer.ts`: `Agent`, `SendMessage`, `TaskStop`, and the agent types), and Claude Code's `<task-notification>` reader (`notices.ts`). |
 | `plugins/multi-core/src/gateway/util/` | No Multi logic: executables and child processes, atomic writes, the state lock, bounded maps, outbound fetch, `settleOrAbort`, and the `isRecord` guard. |
 | `plugins/multi-core/hooks/` | Claude Mods function hooks; `gateway.ts` is the single gateway client, state lives in `$.state`, timing in `$.clock`. `provider.ts` is the hooks' own provider table, checked against the manifests by `npm run check:providers`. `serve.ts` reads the handshake of the gateway the mod starts for each session. |
 | `plugins/multi-core/src/account.ts`, `setup.ts`, `uninstall.ts`, `install/` | The `/multi-core:login`, `setup` and `uninstall` scripts, and what Multi keeps outside the plugin (`installation.ts`: state, Claude settings entries, the old launcher's removal). |
 | `plugins/multi-openai/src/` | Codex authentication, models, request construction (`gateway-request.ts`), and instructions. |
-| `plugins/multi-cursor/src/` | Cursor SDK harness, permissions, progress, requests, models, and workspaces. |
 | `plugins/multi-zen/src/` | Zen API-key authentication, catalogs, request construction (`gateway-request.ts`), and translations. |
 | `plugins/multi-antigravity/src/` | `agy` CLI harness, models, hooks, requests, permissions, and the Claude stand-in subagents (`stand-ins.ts`). |
-| `plugins/multi-grok/src/` | Grok Build CLI harness, models, requests, permissions, and login state. |
+| `plugins/multi-grok/src/` | Grok Build (formerly Cursor) harness: one `grok agent stdio` per conversation over ACP (`acp.ts`), grok's home folder of Multi's own (`home.ts`), models, requests, permissions, and quota. |
 | `test/live/` | The tests: opt-in checks against real CLIs and provider services. There are no offline tests. |
 | `scripts/` | Development utilities: banner generation, release versioning (`versioning.ts`), the release CLIs, and the provider-table check. |
 | `.github/workflows/ci.yml` | Runs `npm run check` on Node 24 across Linux, macOS, and Windows. |
@@ -56,7 +55,8 @@ changes to those boundaries need corresponding implementation and verification.
 - Claude's permission mode controls every provider at prompt boundaries.
 - Each provider owns its login, execution state, and credentials.
 - Never refuse a native run over its permission mode or a Claude setting the harness
-  cannot enforce: Plan stays read-only, any other mode runs as
+  cannot enforce: Plan runs as the CLI's own Plan (it need not be strictly
+  read-only; a plan agent may write plan or research files), any other mode runs as
   Bypass, and what was skipped is named in a one-line notice.
 - Fail explicitly on unknown models or ambiguous ownership.
 - Multi adds no model calls of its own: no reviewer, guardian or classifier on top of a provider. Claude's mode and rules decide; plan mode refuses direct-model actions.
@@ -68,9 +68,9 @@ changes to those boundaries need corresponding implementation and verification.
   runs them and the answer returns to the harness. A CLI's own subagent tools stay its own;
   Claude Code's agents reach it as its own subagent types (Antigravity's stand-ins).
 - Native state is never rewound, and uncertain actions are never rerun blindly.
-- A native CLI keeps its own MCP servers, subagents and tools; none is hard-blocked. Outside Plan they follow Claude's deny rules and explicit tool lists. Claude's plugins are never copied into a CLI. Grok verifies the toolset the CLI announces.
+- A native CLI keeps its own MCP servers, subagents and tools; none is hard-blocked. Outside Plan they follow Claude's deny rules and explicit tool lists. Claude's plugins are never copied into a CLI.
 - New bridges isolate session, worker, provider, and workspace state.
-- Do not use Cursor Fast in development or live tests; set `fast:false` explicitly.
+- Do not use Fast models in development or live tests.
 - Keep paid probes bounded and reuse existing usage records when possible.
 
 ## Claude Code extensibility requirement
@@ -96,7 +96,6 @@ the provider is signed in. For Claude Mods hook or surface changes, also run
 | --- | --- | --- |
 | `npm run test:live:compaction` | Claude/OpenAI compaction and resume | Claude and Codex login |
 | `npm run test:live:zen` | Zen tools, cache, and resume | Zen API key |
-| `npm run test:live:cursor` | Cursor SDK tools, continuation, and disk resume | Cursor SDK login |
 | `npm run test:live:openai-instructions` | Requested planning/delegation and Plan restrictions (three-request budget) | Codex login |
 | `npm run test:live:auto-mode` | Native Auto mode | Provider login under test |
 | `npm run test:live:permissions` | Native permissions | Claude and provider login |
@@ -109,7 +108,7 @@ the provider is signed in. For Claude Mods hook or surface changes, also run
 | `npm run test:live:antigravity-queue` | agy alone: whether a line written to a running stream-json agy reaches that turn, with and without `queuedMessages: send-immediately` (on 1.5.23 it waits for the turn to end) | `agy` login |
 | `npm run test:live:side-requests` | Claude Code's next-prompt suggestion on an Antigravity model gets an empty answer without reaching agy, and the next turn sees no history change | `agy` login |
 | `npm run test:live:steering` | A Claude main agent redirects a background Antigravity worker mid-run with SendMessage | `agy` and Claude login |
-| `npm run test:live:grok` | Grok Build CLI harness | Grok Build login |
+| `npm run test:live:grok` | Grok Build over ACP: a native write, replay, a follow-up in the same grok, a shell command Claude's rules refuse, shell commands seeing the real home, Esc, and resume in a new grok | Grok Build login |
 | `npm run test:live:session` | A plain `claude` session served by the mod: an OpenAI worker, the front door (Remote Control path) once a session installed its certificate, a Bash command without the gateway's variables, and the gateway ending with the session | Claude and Codex login |
 | `npm run test:live:desktop` | The same in a desktop app session (the app's bundled Claude Code and environment) | Claude and Codex login |
 | `npm run test:live:install` | Plugin installation, a session gateway's first run (handshake, `/model` rows, certificate, old launcher removed) and uninstall | None |
