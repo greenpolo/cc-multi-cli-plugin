@@ -2,7 +2,7 @@
 
 See [AGENTS.md](AGENTS.md) for contributor rules and [README.md](README.md) for
 usage. Provider setup and limits are documented in [docs/installation.md](docs/installation.md),
-[docs/openai.md](docs/openai.md), [docs/cursor.md](docs/cursor.md),
+[docs/openai.md](docs/openai.md),
 [docs/zen.md](docs/zen.md), [docs/antigravity.md](docs/antigravity.md), [docs/grok.md](docs/grok.md),
 [docs/permissions.md](docs/permissions.md), and [docs/platform-support.md](docs/platform-support.md).
 
@@ -25,10 +25,10 @@ catalogs, authentication, and execution boundaries.
 
 Each provider is one folder, `plugins/multi-<name>/`. Its `provider.json` manifest
 states its name, label, kind (`direct`: Claude Code runs the tools; `harness`: the
-provider's SDK or CLI does), display order, and usage text. Its
+provider's CLI does), display order, and usage text. Its
 `src/adapter.ts` default-exports the adapter core loads: sign-in and model discovery
 for a session, the harness or request builder that runs it, its own commands (such as
-`--cursor-models`), and its sign-in. Core reads the manifests (`gateway/providers/provider.ts`), loads the adapters
+`--grok-models`), and its sign-in. Core reads the manifests (`gateway/providers/provider.ts`), loads the adapters
 (`gateway/providers/adapter.ts`), and imports no provider code. The hooks run inside
 Claude Code and cannot read those files, so they keep one small table
 (`hooks/provider.ts`) that `npm run check:providers` compares with the manifests.
@@ -46,7 +46,7 @@ Inside core, `src/gateway/` groups its files by job:
 | `mod/` | The Claude Mods control plane: routes, the per-session mod key, display rows, receipts and usage. |
 | `providers/` | Provider manifests and adapters, agent definitions and the worker model catalog, and the permission record and settings readers. |
 | `direct/` | Translation for providers whose models Claude Code drives (Responses, conversation, tools, token estimates). |
-| `harness/` | The shared runtime of the CLI and SDK harnesses: session store, exchanges, process runner, progress, responses, notices. |
+| `harness/` | The shared runtime of the CLI harnesses: session store, exchanges, process runner, progress, responses, notices. |
 | `claude-tools/` | Claude Code's Agent, SendMessage and TaskStop as a harness calls them for its CLI, and the `<task-notification>` reader. |
 | `util/` | Helpers with no Multi logic in them. |
 
@@ -57,8 +57,8 @@ Claude Code session (/model, workers, prompts)
                   |
              Node gateway
         /          |           \
-   OpenAI       Zen       Cursor / Antigravity / Grok
- direct API   direct API   SDK or real CLI
+   OpenAI       Zen       Antigravity / Grok Build
+ direct API   direct API      real CLI
  Claude loop  Claude loop  provider loop
 ```
 
@@ -163,7 +163,7 @@ streams and saved replies agree. An unknown id or an effort-suffixed name
 The worker keeps its type: its tools, disallowed tools and permission mode apply as in
 Claude, and a custom agent's body becomes its instructions. Direct providers (OpenAI,
 Zen) get it as Claude Code's own system prompt; Antigravity runs it as an agy custom
-agent; Cursor and Grok keep their own prompt. A built-in type keeps the CLI's own prompt,
+agent; Grok keeps its own prompt. A built-in type keeps the CLI's own prompt,
 as Claude keeps its default. Effort is never part of a model name: a worker runs at the
 effort Claude Code sends for it (the Agent call's `effort`, else the session's), which
 Multi passes through untouched and the provider validates.
@@ -212,19 +212,18 @@ for an invocation Multi did not see is refused in its answer.
 | --- | --- | --- | --- |
 | OpenAI | Claude Code tools and loop | Gateway and provider reasoning state | Codex login |
 | Zen | Claude Code tools and loop | Gateway and Zen reasoning/cache state | Zen API key |
-| Cursor | Cursor SDK loop | Cursor SDK, scoped by run | Cursor SDK login |
 | Antigravity | `agy` CLI loop | Antigravity native history and cache | `agy` login |
-| Grok | `grok` CLI loop | Grok native sessions on disk | Grok Build account login |
+| Grok Build | `grok` over ACP, one per conversation | grok's native sessions on disk | `grok login` (formerly Cursor) |
 
 Multi makes no model call of its own: no reviewer, guardian or classifier runs on
 top of a provider. Claude's permission mode and rules alone decide what runs.
 
 OpenAI and Zen are direct model integrations. Their worker hooks record prompt
 identity and let Claude Code run the tool loop. Full settings translation runs
-at Cursor, Antigravity, and Grok prompts, or when a direct-model conversation requests
+at Antigravity and Grok prompts, or when a direct-model conversation requests
 a harness worker.
 
-Cursor, Antigravity and Grok are harness integrations. Their SDK or CLI executes
+Antigravity and Grok are harness integrations. Their CLI executes
 tools, keeps native state, and applies provider authentication. Each finished native
 action becomes a display row in the harness's own reply: a tool_use block named after
 the native tool (`mcp__multi-core__run_command`) with the native parameters and a
@@ -243,27 +242,26 @@ mailbox (`harness/mailbox.ts`), and a harness that can hands it to its CLI mid-r
 Antigravity does so through agy's own `PreInvocation` hook, which adds it as a user
 message before agy's next model call; what the turn ended without reading becomes the
 conversation's next agy turn in the same reply. A message that arrives after a run's
-outcome is fixed becomes a new turn once the run ends. Nothing is replayed or re-executed. Cursor supports Auto, Plan, and Bypass. Antigravity uses its native CLI
-with Claude policy enforcement at the prompt boundary. Grok carries the same
-policy in its own run arguments, and each announced toolset is checked against
-it because an unknown removal is accepted and ignored by that CLI. Antigravity
+outcome is fixed becomes a new turn once the run ends. Nothing is replayed or re-executed. Antigravity uses its native CLI
+with Claude policy enforcement at the prompt boundary. Grok runs in its own Plan
+mode or in Bypass, and grok asks Multi before each tool call (a client `pre_tool_use`
+hook over ACP), which refuses the tools Claude's rules leave out. Antigravity
 runs an allowlist built from the Claude grant: tools no Claude tool maps to (agy's
 own subagents and messaging, scheduling, tasks, MCP) follow Claude's mode, so Plan
 leaves them out and an explicit tool list can, and write tools cannot touch agy's own
 hook or config files.
 
-All three harnesses share their session store, in-flight exchange registry,
+Both harnesses share their session store, in-flight exchange registry,
 response builder, durable completion, notices, failure classifier, and the
 transcript action summary from `plugins/multi-core/src/gateway/harness/`.
 Grok and Antigravity additionally share a CLI harness base (`harness/cli.ts`:
 the request flow around one native run), text prompt
-preparation, and the native action tracker (Cursor uses it too) that turns
-native actions into display rows. Grok runs one CLI process per turn through the shared
-runner (`harness/process.ts`); Antigravity keeps one `agy` per conversation open in its
-stream-json input mode (`multi-antigravity/src/stream.ts`). Cursor retains its
-SDK and image-aware prompt format. Each provider still owns
-its own event grammar, CLI argument construction, usage accounting, and (for
-Cursor) SDK agent lifecycle. The shared layer owns turn leases, lock lifetime,
+preparation, and the native action tracker that turns native actions into display
+rows. Each keeps one CLI per conversation open: Antigravity an `agy` in its stream-json
+input mode (`multi-antigravity/src/stream.ts`), Grok a `grok agent stdio` spoken to over
+ACP (`multi-grok/src/acp.ts`), run with a home folder of Multi's own so it loads none of
+Claude Code's plugins (`multi-grok/src/home.ts`). Each provider still owns its own event
+grammar, CLI arguments and usage accounting. The shared layer owns turn leases, lock lifetime,
 archival before subsequent dispatch, and durable completion before terminal
 events. Identical in-flight requests observe the existing exchange. A different
 request for the same busy identity waits for the running turn to end and then
@@ -335,7 +333,7 @@ well as in each provider's own state.
 run IDs support terminal-result recovery. A recoverable run resumes its native
 record; an uncertain run does not rerun actions blindly. Claude, OpenAI, and Zen
 conversations use Claude Code's compaction without Multi's harness checks;
-Cursor, Antigravity and Grok compaction remains provider-owned: the summary turn runs
+Antigravity and Grok compaction remains provider-owned: the summary turn runs
 without native tools, and Multi prepares no summary ahead of time; on a `/compact` the user typed
 (trigger `manual`), Antigravity then runs agy's own `/compact` on the same agy. A native run that ends in Plan with a plan (Antigravity's
 `/plan`) closes with Claude's own `ExitPlanMode` (`harness/plan-approval.ts`). Follow-ups forward the
@@ -353,7 +351,7 @@ context, in the standard usage fields and the turn's consumption in `multi_usage
 
 `HarnessSessionStore` (`gateway/harness/session.ts`) owns the loading gate,
 record validation, and lock lifetime. Persisted `saved` fields are separate from
-live `runtime` attachments; SDK handles cannot enter a saved record accidentally.
+live `runtime` attachments; process handles cannot enter a saved record accidentally.
 `acquireLease` holds the identity through replay, recovery, and dispatch. Releasing
 the lease ends the turn; shutdown releases idle records and leaves busy locks
 owned until their leases finish. A lease for a busy identity waits for the running
@@ -370,15 +368,9 @@ saves the migrated record under its existing locks. Archives are migrated before
 replay too; native IDs, pending runs and content are preserved. Provider usage and
 native recovery decisions stay in the adapters.
 
-Cursor migrates v2 records under both filenames' locks and refuses when v2 and v3
-name different agents. Its 32-agent budget counts attached SDK handles; eviction
-closes an idle handle and keeps its native identity for a later resume.
-
-Replay validation is provider-parameterized: new replies from every harness are
-text-only, and Cursor still accepts the display-only `tool_use` blocks that the
-retired pseudo-MCP rows wrote into records before 0.2.2, so those records replay. `gateway/direct/conversation.ts` normalizes Messages content
-and media for Cursor and OpenAI without coupling Cursor to OpenAI request
-construction; provider-specific reasoning decoding stays with OpenAI.
+Replies from every harness are text-only. `gateway/direct/conversation.ts` normalizes
+Messages content and media for OpenAI; provider-specific reasoning decoding stays with
+OpenAI.
 
 ## Platform layer
 

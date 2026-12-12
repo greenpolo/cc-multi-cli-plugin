@@ -9,7 +9,7 @@ import { rm } from 'node:fs/promises';
  * only when `maxRetries` is set. Without it a teardown fails a run whose tests
  * all passed, pointing at `rmdir` rather than at the cause.
  *
- * The retry budget is the one the live Cursor harness already needed, since an
+ * The retry budget is the one the live native harnesses already needed, since an
  * SDK child holds its directory the longest of any test here: twenty attempts
  * with a linear backoff. Nothing waits unless a removal actually fails.
  */

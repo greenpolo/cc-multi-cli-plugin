@@ -158,7 +158,7 @@ export interface GatewayOptions {
 /** What the gateway uses of a connected provider. */
 type GatewayProvider = Pick<
   ConnectedProvider,
-  'harness' | 'displayTools' | 'claudeTools' | 'prepare' | 'usage' | 'billed' | 'door'
+  'harness' | 'displayTools' | 'claudeTools' | 'prepare' | 'usage' | 'door'
 > & { harness?: NativeHarness };
 
 export function createNativeGateway({
@@ -190,7 +190,6 @@ export function createNativeGateway({
         Object.entries(providers).map(([provider, { usage }]) => [provider, usage]),
       ),
     });
-  const billed = Object.values(providers).find((provider) => provider.billed)?.billed;
   const onEvent = (event: GatewayEvent) => {
     receipts.observe(event);
     observer(event);
@@ -846,7 +845,6 @@ export function createNativeGateway({
       cancelRun: (scope) => steps.cancel(scope),
       permissionModes,
       receipts,
-      billed,
       dashboard,
       rows: displayRows,
       keys: modKeys,

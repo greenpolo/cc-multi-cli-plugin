@@ -48,7 +48,7 @@ with unused terminal rows trimmed. No model-generated UI or invented results.
 ## Multi-provider worker showcase
 
 `multi-provider-workers.svg` is the README's editable illustration, based on the
-real Luna capture above. It adds Grok 4.6 through Cursor and Gemini 3.8 Flash
+real Luna capture above. It adds Grok 4.6 through Grok Build (then Cursor) and Gemini 3.8 Flash
 through Antigravity alongside two GPT-5.6 Luna workers. The prompt, launch list,
 worker rows, and additional elapsed times are edited to illustrate the combined
 workflow; they are not evidence of a live mixed-provider run. No extra inference

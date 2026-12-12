@@ -10,10 +10,9 @@ under Claude Code's `/usage`.
 | Provider | Quota shown |
 | --- | --- |
 | OpenAI / Codex | Native account quota windows, percent used, reset times, plan and credits when reported |
-| Cursor | Account subscription usage percentages and billing-cycle resets |
 | OpenCode Zen | Go subscription quota windows and resets when entitled; prepaid balance and billed API spend require the billing console |
 | Antigravity | Native account quota groups, percent left, reset times, and AI credit balance when reported |
-| Grok | Local login/renewal status; an access-token expiry is shown only without a refresh token. The CLI exposes no account quota, and local token presence does not prove the login remains accepted. |
+| Grok Build | What `grok usage` prints: plan, percent of the monthly limit used, and the next reset |
 
 `/quota` makes read-only account lookups, never a model call, and always asks the
 provider afresh. A provider that cannot be reached says so; the others still show.
@@ -41,7 +40,7 @@ Each receipt includes a schema version, unique receipt ID, session and agent IDs
 invocation ID when available, timestamps, outcome, request count, and usage entries
 grouped by provider, model, effort, endpoint or native transport, and count source.
 Model or effort changes remain separate entries. Native SDK/CLI transports are
-identified as `@cursor/sdk`, `agy`, and `grok`; their upstream URLs are not known to Multi.
+identified as `agy` and `grok`; their upstream URLs are not known to Multi.
 
 Receipts contain no prompts, responses, tool arguments, or credentials. File errors
 are reported on stderr without failing inference. A normal shutdown drains queued
@@ -58,23 +57,13 @@ add another request's usage. Cache reads and writes remain separate from uncache
 input. Reported reasoning tokens are informational and must not be added again to
 output totals.
 
-Cursor uses the SDK's per-run counters. Antigravity differences its native
+Grok Build reports each turn's own counts. Antigravity differences its native
 cumulative counters across continuations. Estimates remain a fallback when native
 counts are unavailable. These runtime counts do not establish a monetary charge.
 
-Cursor billed usage is a separate, provider-owned view covering each native agent's
-lifetime, potentially including previous sessions. Local billing entries
-are per turn, rather than gateway requests. Costs are in USD cents; missing cost
-means not yet available, while a reported zero can represent included usage. Billing
-may settle after a run ends, so query again later if needed. See the
-[Cursor SDK documentation](https://cursor.com/docs/sdk/typescript#token-usage).
-
 Codex quota comes from its native
 [`account/rateLimits/read` interface](https://developers.openai.com/codex/app-server/).
-Cursor subscription quota uses its native `DashboardService/GetCurrentPeriodUsage`
-endpoint with the existing SDK login. This internal interface can change independently
-of the public SDK. Its reported percentages are kept separate from per-agent charged
-USD; raw plan allowance units are not assumed to be dollars.
+Grok Build quota is what `grok usage` prints, read from the CLI itself.
 
 Zen Go quota comes from `/zen/go/v1/usage` using the same API key as inference.
 Go subscription allowance and the prepaid Zen wallet are different account data.

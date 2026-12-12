@@ -1,21 +1,34 @@
+import os from 'node:os';
+import path from 'node:path';
 import { mergePermissions, type ProviderAdapter } from '../../multi-core/src/kit/adapter.ts';
 import { resolveExecutable } from '../../multi-core/src/kit/util.ts';
+import { GROK_TOOLS } from './acp.ts';
 import { GrokHarness } from './harness.ts';
+import { prepareGrokHome } from './home.ts';
 import {
   discoverGrokModels,
   type GrokModel,
   grokDefaultWorkerModel,
   grokPickerOptions,
 } from './models.ts';
-import { GROK_TOOLS, grokPermissionPolicy } from './permissions.ts';
+import { grokPermissionPolicy } from './permissions.ts';
 import { grokUsageReader } from './usage-adapter.ts';
+
+const stateDirectory = path.join(os.homedir(), '.grok', 'multi-harness');
+
+/** grok's home folder of Multi's own (`home.ts`), prepared once per gateway. */
+let home: Promise<NodeJS.ProcessEnv> | undefined;
+const grokHome = () => {
+  home ??= prepareGrokHome(stateDirectory).then((prepared) => prepared.env);
+  return home;
+};
 
 const adapter: ProviderAdapter = {
   async connect({ env, explicit, harnessSettings }) {
     let models: GrokModel[] = [];
     try {
       resolveExecutable('grok');
-      models = await discoverGrokModels();
+      models = await discoverGrokModels({ env, home: await grokHome() });
     } catch (error) {
       // Silent when the plugin is merely present: only an enabled provider reports.
       if (explicit) {
@@ -28,33 +41,37 @@ const adapter: ProviderAdapter = {
       return undefined;
     }
     const harness = new GrokHarness(models, {
+      stateDirectory,
+      env: grokHome,
       checkPermissions: async (cwd, context) =>
         grokPermissionPolicy(mergePermissions(context, await harnessSettings(cwd))),
     });
     return {
       rows: () =>
-        grokPickerOptions(models, env.MULTI_GROK_MODELS).map(({ model, label }) => ({
+        grokPickerOptions(models, env.MULTI_GROK_MODELS).map(({ model, label, efforts }) => ({
           model,
-          label: `Grok - ${label}`,
-          description: 'Grok subscription; native Grok Build CLI',
-          adjustableEffort: true,
+          label: `Grok Build - ${label}`,
+          description: 'Grok Build subscription; native grok CLI',
+          adjustableEffort: efforts.length > 0,
         })),
       worker: { defaultId: () => grokDefaultWorkerModel(models) },
       harness,
       displayTools: GROK_TOOLS,
-      usage: grokUsageReader(),
+      usage: grokUsageReader(grokHome),
     };
   },
   commands: {
     '--grok-models': {
-      help: 'list the Grok Build catalog (native login required)',
+      help: 'list every Grok Build model the account has (grok login required)',
       async run() {
-        console.log(JSON.stringify(await discoverGrokModels(), null, 2));
+        const models = await discoverGrokModels({ env: process.env, home: await grokHome() });
+        console.log(JSON.stringify(models, null, 2));
       },
     },
   },
   environment: {
-    MULTI_GROK_MODELS: 'comma-separated Grok model IDs to show, leaving other providers unchanged',
+    MULTI_GROK_MODELS:
+      'comma-separated Grok Build model IDs to show in /model (default: default, grok-4.7, composer-2.5)',
   },
 };
 

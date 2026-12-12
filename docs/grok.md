@@ -1,161 +1,114 @@
-# Grok
+# Grok Build
 
-Run the official Grok Build CLI (`grok`) as a native coding worker inside Claude Code.
+Run the official Grok Build CLI (`grok`) as a native coding agent inside Claude Code.
+Grok Build is what Cursor became on 2026-11-30: one `grok` CLI, signed in with your
+Grok Build (formerly Cursor) subscription, runs Grok, Composer and the other models your
+plan has. The former `multi-cursor` plugin is gone; `multi/cursor/...` models now say to
+pick a Grok Build model instead.
 
 ## Setup
 
 Install the plugin as described in [docs/installation.md](installation.md), then run
 `grok login` in your own terminal and start a new session; Multi finds `grok` on your
 `PATH`. A session whose `grok` is missing or signed out says so when it starts.
-`/multi-core:login --grok-models` prints the catalog. The gateway uses the CLI's own account
-credential for inference. Multi's usage reader loads the native auth file to
-check key and refresh-token presence and access-token expiry, but does not use
-those credentials for direct inference or expose them in usage responses.
-`XAI_API_KEY` is removed from the environment of
-every run: an API key silently outranks the browser login and would move billing
-from the subscription to metered xAI credit.
+`/multi-core:login --grok-models` prints every model your account has.
 
-The CLI renews its own access token — measured at six hours — from a refresh
-token it stores, and asks for a new sign-in periodically. `/quota` reports
-whether a renewable login is present rather than counting down that short clock,
-and a failed run says to run `grok login`.
+Multi never reads or uses grok's credentials: only the real `grok` CLI talks to Grok
+Build. `XAI_API_KEY` and `GROK_CODE_XAI_API_KEY` are removed from every run, since an
+API key would move billing from the subscription to metered credit.
+
+`/quota` shows what `grok usage` prints: your plan, the monthly limit used and the next
+reset.
 
 ## Models
 
-The picker reads the models advertised by `grok models`.
+The picker reads the models grok itself offers when it starts. By default it shows
+three rows, labelled `Grok Build - <name>`: Auto (`default`), `grok-4.7` and
+`composer-2.5`. Every other model your account has stays reachable as
+`multi/grok/<id>`. `MULTI_GROK_MODELS` sets the rows to a comma-separated list of IDs.
 
-| Picker entry | Route |
-| --- | --- |
-| Advertised model | `multi/grok/<id>` |
+`/effort` sets the model's reasoning effort where the model offers one; an effort the
+model lacks runs at the nearest lower one it offers.
 
-`MULTI_GROK_MODELS` restricts the rows to a comma-separated list of advertised
-IDs, leaving other providers unchanged. `/effort` accepts `low`, `medium`,
-`high`, `xhigh`, and `max`; the CLI also supports `none` and `minimal`, which
-have no Claude row and are refused explicitly. The model that answers is not
-always the row's name — usage and receipts report the model the CLI billed.
+Workers: any agent type runs on a Grok Build model when the Agent call passes `model:
+<id>`. The worker runs at the Agent call's `effort`, else the session's.
 
-Workers: any agent type runs on a row above when the Agent call passes `model:
-<id>`. Effort is never part of the model name; the worker runs at the Agent call's
-`effort`, else the session's.
+## How a conversation runs
+
+Multi keeps one `grok agent stdio` process open per conversation and talks to it over
+the Agent Client Protocol (ACP), grok's own protocol for editors. A follow-up goes to
+the same grok, so its context stays warm; model, effort and Plan changes are applied to
+that grok without a restart. An idle grok closes after ten minutes, and the next turn
+resumes its session in a new one. Esc cancels the running turn in grok.
+
+Grok runs with its own home folder, which Multi keeps in `~/.grok/multi-harness/home`.
+Without it grok would also load Claude Code's plugins, skills, hooks and `CLAUDE.md`
+files on top of the ones Claude Code already handles. Your grok sign-in, settings and
+sessions stay in the real `~/.grok`, your Cursor setup (rules, MCP servers) stays
+linked from the real `~/.cursor`, and shell commands grok runs still see your real home
+folder. grok's own memory and self-update are off in these runs.
 
 ## Execution and permissions
 
-Claude's permission mode and tool rules take precedence and travel with each
-run; nothing is written to your Grok configuration and no global hook is
-installed.
+Claude's permission mode and tool rules apply to each turn; nothing is written to your
+grok configuration.
 
-| Claude mode | Grok run |
+| Claude mode | Grok turn |
 | --- | --- |
-| Plan | `--permission-mode plan`, plus `Bash`, `Edit` and `Write` denied and the matching tools removed |
-| Any other mode | `--permission-mode bypassPermissions` plus the rules below |
+| Plan | grok's own Plan mode |
+| Any other mode | grok runs every action without asking (Bypass) |
 
-With no Claude rule and outside Plan, the run passes no `--tools`, so Grok keeps every
-tool it has, including ones a newer build adds. When a rule applies, restrictions are
-expressed three times on purpose. The native toolset is bounded
-with `--tools`, every ungranted tool is *also* removed by name, because the CLI
-adds its own planning, feedback and media tools to an allowlist, and execution is gated with `--deny` rules whose syntax matches Claude
-Code's own (`Bash(git:*)`, `Write(path)`, `MCPTool(*)`). Deny rules outrank every
-mode, including Bypass. Their genres are coarser than the tool names — `Edit(*)`
-also refuses the `write` tool — so a rule is only sent when none of the tools it
-reaches was granted, and finer restrictions rely on the bounded toolset. Outside Plan,
-Grok's own tools that no Claude tool maps to (subagents, scheduler, workflows, the
-`search_tool`/`use_tool` MCP broker, media) stay available unless an explicit tool list
-leaves them out. The interactive `ask_user_question` tool is always removed, since a
-headless run has nobody to answer it.
+A Claude rule that leaves a tool out (a deny rule, or an explicit tool list without it)
+is applied to grok's matching tools: grok asks Multi before each tool call and Multi
+refuses the ones Claude's rules leave out. `Read` covers `read_file` and `list_dir`,
+`Bash` covers `run_terminal_command`, `Write` and `Edit` cover `write`, `search_replace`
+and `Delete`, and `WebFetch`/`WebSearch` cover grok's web tools. Grok's other tools
+(subagents, MCP, media, to-dos, plan approval) stay available unless an explicit tool
+list leaves them out. Claude's `mcp__` deny rules have no grok form and are named in a
+one-line notice.
 
-Plan mode alone removes no native tool, so Multi reconstructs it with explicit
-denials rather than trusting the flag. Claude rules with no native form are skipped
-with a one-line notice. A run whose announced toolset shows the policy did not take
-effect fails explicitly.
-
-Each finished tool call is a row under Grok's own tool name (`read_file`,
-`run_terminal_command`, ...) with its raw input and output, in the `/model` Grok
-session or inside the Grok worker's transcript; refusals show as errored rows. New
-names in an announced toolset are registered for later runs. Rows are never
-replayed as executable Claude tools.
-The transcript keeps streamed text and one closing summary of action counts,
-changed files, and failed or refused actions. Multi adds no reviewer.
-
-### Your MCP servers
-
-Grok connects your configured MCP servers after a run starts, and they run in Auto
-and Bypass. Multi denies their execution with `MCPTool(*)` only in Plan, under an
-explicit tool list with no `mcp__` entry, or when a Claude rule denies any MCP tool
-(Grok's rule has no measured per-server form, so the denial is coarse). The model still
-sees the names; to hide them, remove the servers with `grok mcp`.
+Each tool call is a row under grok's own tool name (`read_file`,
+`run_terminal_command`, ...) with its input and output, in the `/model` Grok session or
+inside the Grok worker's transcript; refusals show as errored rows. Rows are never
+replayed as executable Claude tools. Multi adds no reviewer.
 
 ## What the provider is sent
 
-The conversation is flattened into one native prompt behind a fixed preamble.
-Claude's own `system` is never forwarded, and four of its system reminders are
-dropped: the deferred tool catalogue, the MCP server catalogue, the skill
-catalogue, and the subagent catalogue. They name capabilities this provider
-cannot call and made up most of a measured prompt.
+The conversation is flattened into one prompt behind a fixed preamble. Claude's own
+`system` is never forwarded, and four of its system reminders are dropped: the deferred
+tool catalogue, the MCP server catalogue, the skill catalogue, and the subagent
+catalogue. They name capabilities this provider cannot call.
 
-Every other reminder is forwarded, because it is an instruction addressed to
-whoever answers the turn and the CLI reaches it no other way: the project's
-`CLAUDE.md` and your own, the environment and repository context block, Auto Mode
-notices, hook output, and recalled memories. The repository's `AGENTS.md` is not
-sent, since the CLI reads it directly. A block Multi does not recognise is
-forwarded rather than dropped — a renamed catalogue only costs tokens, a renamed
-instruction block would cost the worker its rules.
-
-Request identity ignores every reminder, forwarded or not, so a retry that only
-carries a refreshed block is the same request and never pays for the turn twice.
-A turn left empty by the filtering adds nothing, and a request with no content at
-all fails explicitly.
+Every other reminder is forwarded, because it is addressed to whoever answers the turn:
+the project's `CLAUDE.md` and your own, the environment block, Auto Mode notices, hook
+output, and recalled memories. A block Multi does not recognise is forwarded rather
+than dropped.
 
 ## Continuation, caching and failures
 
-State is isolated by Claude session, worker, provider, and canonical workspace.
-The session identity is chosen by the gateway before the run starts and recorded
-as soon as the CLI produces output, so a crash resumes the native conversation
-instead of starting a fresh one. Follow-ups send only the newest turn after the
-last assistant response, and outer history changes produce a notice and continue
-on the native record. Native state is never rewound.
+State is isolated by Claude session, worker, provider, and canonical workspace. The
+grok session is recorded before the turn starts, so a crash resumes it instead of
+starting a fresh one. Follow-ups send only the newest turn; outer history changes
+produce a notice and continue on grok's record. Native state is never rewound.
 
-One turn runs at a time per worker and workspace. A different prompt sent while
-a turn is running waits for it and then runs. A resent copy of the running request
-(Claude Code retrying after a dropped connection) reattaches to the running turn
-instead of starting the same native actions again.
-
-A completed identical request replays its saved output. A run that ends without
-a terminal event is never assumed complete: the next request resumes with an
-interruption notice. An answer returned on a different native session is refused
-rather than merged. Cost and token counts come from the run's own terminal event;
-`grok usage <session>` reports the session total the CLI itself recorded. The CLI
-also emits one `usage` event per model call before that terminal event, so the
-Messages response reports the last call's input and cache reads (the live
-context) in its standard fields and the terminal sums as `multi_usage.consumed_*`
-with `model_calls` (the count of those events, or `num_turns` without them).
-
-A failure that repeats on every attempt — a policy the CLI would not apply, a
-missing binary, a denied path — is reported as a request error so the session
-stops instead of paying for the same run again. A start the operating system
-refused because the machine was momentarily out of processes, handles or memory
-stays retryable: nothing ran, so nothing was billed.
+One turn runs at a time per worker and workspace. A resent copy of the running request
+reattaches to the running turn. A completed identical request replays its saved output.
+A turn that ends without finishing is never assumed complete: the next request resumes
+with an interruption notice. Token counts come from grok's own per-turn usage, with
+cached input reported as cache reads.
 
 ## Paths per OS
 
-| OS | Credential | Native sessions |
+| OS | grok's own files | Multi's records and grok home |
 | --- | --- | --- |
-| Linux and macOS | `~/.grok/auth.json` | `~/.grok/sessions/<encoded cwd>/<id>/` |
-| Windows | `%USERPROFILE%\.grok\auth.json` | `%USERPROFILE%\.grok\sessions\<encoded cwd>\<id>\` |
+| Linux and macOS | `~/.grok/` | `~/.grok/multi-harness/` |
+| Windows | `%USERPROFILE%\.grok\` | `%USERPROFILE%\.grok\multi-harness\` |
 
-Multi keeps its own harness records in a `multi-harness` directory beside them
-and never rewrites the CLI's session files.
+Multi never rewrites grok's session files.
 
 ## Limits
 
-One name differs between the two vocabularies: the shell is announced as
-`run_terminal_command` but removed as `run_terminal_cmd`, and passing the
-announced name is accepted in silence while the tool keeps running. Multi maps it
-and verifies the result on every announcement.
-
-Grok Build is an early beta: its flags and tool names can change between
-releases, so the adapter checks the toolset the CLI announces on every run and
-fails explicitly when a policy did not take effect. The CLI's sandbox profiles
-rely on Landlock and Seatbelt and are unavailable on Windows; Multi does not use
-them. Images, PDF attachments, strict output schemas, explicit tool choice and
-stop sequences are not supported through this bridge.
-
+Grok Build's CLI is young: its protocol and tool names can change between releases.
+grok's interactive question tool has no answer path in this bridge. Images, PDF
+attachments, strict output schemas, explicit tool choice and stop sequences are not
+supported.

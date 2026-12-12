@@ -6,7 +6,7 @@
   },
   "license": "Apache-2.0",
   "name": "multi-grok",
-  "description": "Official Grok Build CLI harness",
+  "description": "Official Grok Build CLI harness (Grok and the former Cursor)",
   "dependencies": [
     {
       "name": "multi-core",

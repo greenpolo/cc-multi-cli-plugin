@@ -12,7 +12,7 @@
 [![Linux · macOS · Windows](https://img.shields.io/badge/platforms-Linux_%C2%B7_macOS_%C2%B7_Windows-555)](docs/platform-support.md)
 [![Stars](https://img.shields.io/github/stars/greenpolo/cc-multi-cli-plugin?style=social)](https://github.com/greenpolo/cc-multi-cli-plugin/stargazers)
 
-Multi brings external models and coding harnesses into one Claude Code session through the `/model` picker and provider workers started from the Agent tool, with each provider's own login and permissions. Providers are OpenAI (ChatGPT via Codex login), Cursor (official SDK), OpenCode Zen (API key), Antigravity (official CLI), and Grok (official Grok Build CLI).
+Multi brings external models and coding harnesses into one Claude Code session through the `/model` picker and provider workers started from the Agent tool, with each provider's own login and permissions. Providers are OpenAI (ChatGPT via Codex login), OpenCode Zen (API key), Antigravity (official CLI), and Grok Build (official CLI; formerly Cursor).
 
 [Quick start](#install) · [Providers](#providers) · [Documentation](#documentation) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
@@ -24,7 +24,7 @@ Multi brings external models and coding harnesses into one Claude Code session t
 
 - **Choose your model in place.** Switch through `/model` and select supported reasoning effort with `/effort`.
 - **Delegate to provider workers.** Any agent type, Claude's built-ins or your own, runs on a provider model the Agent tool names (`model: "gemini-4-neon"`), keeping its own instructions and tools; native actions appear as tool rows under the harness's own tool names.
-- **Keep native execution.** OpenAI and Zen use Claude Code's tools; Cursor, Antigravity and Grok run their own SDK or CLI tools.
+- **Keep native execution.** OpenAI and Zen use Claude Code's tools; Antigravity and Grok Build run their own CLI tools.
 - **Carry your session forward.** Resume saved sessions, and keep Remote Control when signed in to claude.ai.
 - **Just Claude Code.** Install the plugins and run `claude` as usual, in the terminal or the Claude desktop app's Code tab.
 - **Stay in control.** Claude's permission mode and explicit tool restrictions govern provider dispatch.
@@ -36,7 +36,6 @@ In Claude Code, add the marketplace and install the providers you want:
 ```text
 /plugin marketplace add greenpolo/cc-multi-cli-plugin
 /plugin install multi-openai@cc-multi-cli-plugin
-/plugin install multi-cursor@cc-multi-cli-plugin
 /plugin install multi-zen@cc-multi-cli-plugin
 /plugin install multi-antigravity@cc-multi-cli-plugin
 /plugin install multi-grok@cc-multi-cli-plugin
@@ -52,10 +51,9 @@ installed with `/multi-core:login <provider>`:
 | Plugin | Sign in | What it gives you |
 | --- | --- | --- |
 | `multi-openai` | `/multi-core:login openai` | [ChatGPT models through Codex](docs/openai.md) |
-| `multi-cursor` | `/multi-core:login cursor` | [Official Cursor SDK models and workers](docs/cursor.md) |
 | `multi-zen` | `opencode auth login` (OpenCode Zen) or `OPENCODE_API_KEY` | [OpenCode Zen models with an API key](docs/zen.md) |
 | `multi-antigravity` | `agy`'s own sign-in | [Antigravity models and workers through `agy`](docs/antigravity.md) |
-| `multi-grok` | `grok login` | [Grok models and workers through Grok Build](docs/grok.md) |
+| `multi-grok` | `grok login` | [Grok Build (formerly Cursor) models and workers through `grok`](docs/grok.md) |
 
 Remote Control stays on when you are signed in to claude.ai. Claude reads the certificate
 that allows it only when a session starts, so the first session after installing runs
@@ -83,14 +81,14 @@ starting Claude to append JSONL receipts. See [usage and receipts](docs/usage.md
 ## Documentation
 
 - [Installation](docs/installation.md), [usage and receipts](docs/usage.md), [permissions](docs/permissions.md)
-- Providers: [OpenAI](docs/openai.md) · [Cursor](docs/cursor.md) · [OpenCode Zen](docs/zen.md) · [Antigravity](docs/antigravity.md) · [Grok](docs/grok.md)
+- Providers: [OpenAI](docs/openai.md) · [OpenCode Zen](docs/zen.md) · [Antigravity](docs/antigravity.md) · [Grok](docs/grok.md)
 - [Platform support](docs/platform-support.md) (Linux, macOS, Windows; WSL uses the Linux paths)
 - Contributors: [architecture](ARCHITECTURE.md), [Claude Mods reference](docs/claude-mods.md)
 
 <details>
 <summary>Where do tools run?</summary>
 
-OpenAI and Zen use Claude Code's tool execution loop. Cursor uses its official SDK, and Antigravity and Grok use their real CLIs. Native harness actions are displayed in the session and are never replayed as executable Claude tool calls. See [architecture](ARCHITECTURE.md) and [permissions](docs/permissions.md) for the boundaries.
+OpenAI and Zen use Claude Code's tool execution loop. Antigravity and Grok Build use their real CLIs. Native harness actions are displayed in the session and are never replayed as executable Claude tool calls. See [architecture](ARCHITECTURE.md) and [permissions](docs/permissions.md) for the boundaries.
 
 </details>
 

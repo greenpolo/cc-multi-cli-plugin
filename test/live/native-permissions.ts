@@ -25,7 +25,7 @@ if (values.help) {
 }
 assert(
   !values.model || values.model.startsWith('multi/openai/'),
-  'This Claude tool-permission test supports OpenAI; native Cursor is unsupported.',
+  'This Claude tool-permission test supports OpenAI; native harnesses are unsupported.',
 );
 assert(!values.mode || modes.includes(values.mode), 'Unknown permission mode');
 if (skipIfPtyUnsupported()) {

@@ -124,7 +124,7 @@ instead of treating the example as a stable public specification.
 | Workers | `tool.describe` (Agent), `agent.offer`, `agent.spawn`, `classic.SubagentStart`, `ui.render` (ToolUse, AgentRow, Spinner) | Multi registers no agent types. Resolves the Agent tool's `model`, for any agent type, against the provider model catalog at spawn (the gateway removes it from successful Messages replies and records it by session and tool_use id before the engine sees it, avoiding a `tool.call` rewrite and local classification), leaving the task's description as the model wrote it, and announces each worker to the gateway (which records what it inherits and never refuses the spawn). The worker keeps its agent type's name wherever the engine names it. The hooks fill only what the engine would not: the compact Agent row's description gains the provider model (`Explore(Find tests · gpt-6-luna)`, since the engine draws a bare `Agent` for an input naming a provider model; read from `$.state` so a resolved spawn redraws it), and the agent list row's `body` (the engine's columns: the type padded to the longest listed name, the task, the run's newest action from `workerSteps` with paths relative to the session's directory, and the time, plus tokens for an OpenAI or Zen worker, whose loop the engine counts). While the main loop runs a Multi model, the `Spinner` word is the CLI's name and its newest action. Nothing is drawn that Claude Code does not draw for its own agents. The Agent description lists the provider models (`GET /multi/mod/models`) while any provider is signed in. Every spawn asks the gateway once, since only it knows whether the call named a provider model; a spawn that stays on Claude skips gateway registration when its type is natively Claude: a built-in on a Claude session is classified locally, any other type by the gateway's offer (its model must not be a Multi model, so a definition pinned to `multi/openai/...` keeps registration), and `classic.SubagentStart` keeps the record for a routed spawn and while any loop of the session runs a Multi model. |
 | Native action rows | `$.tool.register`, `turn.step`, `tool.describe`, `tool.check`, `tool.call`, `ui.render` for `ToolUse` and `ToolResult` | Registers a display tool per native tool name the gateway offers, lazily: at a harness prompt, before a harness worker spawns, and before a harness step when the catalog changed. A session that never runs a harness lists none. It defers them behind ToolSearch, allows only calls carrying a gateway-issued token, answers those with the native output from `POST /multi/mod/display`, and draws each row as Claude Code draws the built-in the native tool mirrors (Read, Bash, Grep, Glob, LS, Edit, Write), under the native tool's name. `ToolGroup` folding stays the engine's. |
 | Quota | `command.run`, `$.session.model` | `/quota` returns the provider quota as the command's text: the main agent's provider alone, or every signed-in provider on a Claude model. |
-| Lifecycle | `turn.step`, `turn.complete`, `session.end`, `$.clock.every`, `$.ui.status` | Records each loop's model, sends telemetry for a Multi step only, polls a harness run's status on a `$.clock` timer cancelled at `turn.complete` and `session.end` (a harness turn's `turn.complete` also posts `/multi/mod/run/cancel`, which stops a run left between steps) (the newest action is kept in `$.state` `workerSteps` for the agent list and spinner; the plugin status line, which Claude Code draws as a warning, names only a failed run, as `Cursor composer-2.5 · failed 3s · <reason>`), completes/cancels runs, and forgets session-scoped state when the session ends (exit, `/clear` and resume alike). `session.detach` fires when any client leaves the roster, a session still running, so it is not hooked. |
+| Lifecycle | `turn.step`, `turn.complete`, `session.end`, `$.clock.every`, `$.ui.status` | Records each loop's model, sends telemetry for a Multi step only, polls a harness run's status on a `$.clock` timer cancelled at `turn.complete` and `session.end` (a harness turn's `turn.complete` also posts `/multi/mod/run/cancel`, which stops a run left between steps) (the newest action is kept in `$.state` `workerSteps` for the agent list and spinner; the plugin status line, which Claude Code draws as a warning, names only a failed run, as `Grok composer-2.5 · failed 3s · <reason>`), completes/cancels runs, and forgets session-scoped state when the session ends (exit, `/clear` and resume alike). `session.detach` fires when any client leaves the roster, a session still running, so it is not hooked. |
 | Compaction | `session.compact` | Asks the gateway to run a native-harness summary turn without native tools, passing the trigger so only a `/compact` the user typed also compacts the CLI's own context, and skips Claude Code's early summary preparation. A gateway that does not answer never stops a compaction. |
 | Local control plane | `$.http.fetch`, `$.env.get`, `$.clock.sleep` | `gateway.ts` calls authenticated loopback `/multi/mod/*` routes with an explicit method, a body bounded in bytes, and a `$.clock` deadline (1.5 s, 8.5 s for usage). Policy readiness is one request the gateway holds until discovery ends (bounded at 8 s), so no hook loops. |
 | Hook state | `$.state` (`atom`, `read`, `update`), `types/multi-core.d.ts` | The policy snapshot, loop and spawn models, offer classification, and display tools live in `$.state`, declared by the `types` file `.claude-plugin/plugin.json` names, so a hot reload keeps them and a drawing that reads one is redrawn when it changes. Only per-call memos (a row's input between draws) and timers stay in module memory. |
@@ -155,9 +155,8 @@ hook inside it, so Multi takes `/quota`, the name agy gives the same command.
 
 Claude Code reads a response's `input_tokens` plus its cache read and write counts
 as the live context window (`apiUsage`, the status line's fill, auto-compaction).
-A harness turn (Cursor, Antigravity, Grok) runs many model calls, so its standard
-usage fields carry the turn's last call when the harness reports per-call usage
-(Antigravity and Grok; Cursor reports only run sums). What the turn consumed stays
+A harness turn (Antigravity, Grok) runs many model calls, so its standard
+usage fields carry the turn's last call. What the turn consumed stays
 on `multi_usage`: `consumed_input_tokens`, `consumed_output_tokens`,
 `consumed_cache_read_tokens`, `consumed_cache_creation_tokens`, `reasoning_tokens`,
 `total_tokens`, and `model_calls`. A run served in several steps reports them on its
@@ -168,7 +167,7 @@ per provider, so the pane shows context, consumption, and cache reads side by si
 
 ### Native action rows (design note)
 
-**Why rows.** Cursor, Antigravity, and Grok run their own tools. In Claude Code a
+**Why rows.** Antigravity and Grok run their own tools. In Claude Code a
 row inside a session's or subagent's view exists only for a tool_use block in that
 transcript; `ToolProgress` carries only the background-hint pill, and an
 `AbovePrompt` band draws a worker's actions in the parent session instead of the
@@ -177,9 +176,8 @@ harness's own reply, and the row anchors where the action ran: the `/model`
 harness session, or the Agent-tool worker's transcript (ctrl+o).
 
 **Exact native tools.** A row is named after the harness's real tool, as the
-harness reports it: Cursor's SDK tool-call type (`shell`, `read`, `edit`, `grep`,
-...; `CURSOR_TOOLS`), the toolset `agy` announces in its `init` event
-(`view_file`, `run_command`, ...; `ANTIGRAVITY_TOOLS`, as captured from a live run), and Grok's announced toolset (`read_file`,
+harness reports it: the toolset `agy` announces in its `init` event
+(`view_file`, `run_command`, ...; `ANTIGRAVITY_TOOLS`, as captured from a live run), and Grok's tools (`read_file`,
 `run_terminal_command`, ...; `GROK_TOOLS`). `$.tool.register` lists each as
 `mcp__multi-core__<name>`; that is engine naming, not an MCP server. The gateway
 offers the static sets of the harnesses it runs (`GET /multi/mod/display-tools`),
@@ -195,7 +193,7 @@ summary alone. A session's end clears what it registered, and the next session
 registers and acknowledges again.
 Each harness worker definition lists `mcp__multi-core` in its tools, because the
 engine dispatches a subagent's tool_use only for a tool its definition admits; the
-Cursor, Antigravity, and Grok permission mappers drop that entry, so it grants no
+Antigravity and Grok permission mappers drop that entry, so it grants no
 native capability.
 
 **Real arguments and output.** The input mirrors the Claude Code built-in the
@@ -207,12 +205,12 @@ sides at 16 KiB), `failed: true` marks a failed action, and `multi_row` is a
 128-bit token the gateway issues for that row, that session, and that tool_use id.
 The mapping is `mirroredInput` in `mod/display-rows.ts`, one table for every harness:
 
-| Built-in (`kind`) | Cursor SDK | Antigravity (`agy`) | Grok | Mirrored fields |
+| Built-in (`kind`) | Former Cursor SDK (saved rows) | Antigravity (`agy`) | Grok | Mirrored fields |
 | --- | --- | --- | --- | --- |
 | Read | `read` (`path`) | `view_file` (`AbsolutePath`, `StartLine`, `EndLine`) | `read_file` | `file_path`, `offset`, `limit` |
 | Bash | `shell` (`command`) | `run_command` (`CommandLine`) | `run_terminal_command`, `run_terminal_cmd` | `command`, `description` |
 | Grep | `grep` (`pattern`, `path`, `glob`) | `grep_search` (`Query`, `SearchPath`, `Includes`) | `grep` | `pattern`, `path`, `glob` |
-| Glob | `glob` (`globPattern`, `targetDirectory`) | `find_by_name` (`Pattern`, `SearchDirectory`) | none announced | `pattern`, `path` |
+| Glob | `glob` (`globPattern`, `targetDirectory`) | `find_by_name` (`Pattern`, `SearchDirectory`) | `glob` | `pattern`, `path` |
 | LS | `ls` (`path`, `ignore`) | `list_dir` (`DirectoryPath`) | `list_dir` | `path` |
 | Edit | `edit` (`path`; `old_string`/`new_string` are each hunk's sides from the result's `diffString`) | `replace_file_content`, `multi_replace_file_content` (`TargetFile`, `TargetContent`, `ReplacementContent`, chunks joined) | `search_replace` | `file_path`, `old_string`, `new_string` |
 | Write | `write` (`path`, `fileText`); an `edit` whose `diffString` starts at `--- /dev/null` (`content` is its added lines) | `write_to_file` (`TargetFile`, `CodeContent`) | `write` | `file_path`, `content` |
@@ -309,7 +307,7 @@ refused request's error both carry.
 **Replaced.** The six `mcp__multi-core__cursor_*` rows and
 `MULTI_CURSOR_DISPLAY_TOOLS` (generic names, output in the input, rows in the
 main session only), and the `AbovePrompt` progress band with its
-`/multi/mod/progress` route. Cursor records holding the old blocks still replay.
+`/multi/mod/progress` route. The field names of the former Cursor provider's rows stay in the mirror table, so its saved transcripts still draw.
 
 Other hooks retain
 permission snapshots, model and worker selection, progress/lifecycle,
