@@ -11,7 +11,10 @@ import { randomUUID } from 'node:crypto';
 import { access, mkdir, mkdtemp, readdir, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { withPlanApproval } from '../../plugins/multi-core/src/gateway/harness/plan-approval.ts';
+import {
+  withoutPlanApprovalCalls,
+  withPlanApproval,
+} from '../../plugins/multi-core/src/gateway/harness/plan-approval.ts';
 import type { PermissionContext } from '../../plugins/multi-core/src/gateway/providers/mode-hook.ts';
 import type {
   ContentBlock,
@@ -95,6 +98,7 @@ try {
   const first: NonNullable<MessagesRequest['messages']> = [{ role: 'user', content: ask }];
   const planned = await turn(scope, first, { permissionMode: 'plan', cwd });
   assert(planned.multi_plan, "grok's plan did not reach Claude's approval");
+  assert.doesNotMatch(text(planned), /Not completed/, 'The plan approval read as a failure');
   assert.doesNotMatch(planned.multi_plan, /^---/, "grok's front matter stayed in the plan");
   await assert.rejects(access(target), 'Plan wrote the README');
   const plansAfter = await readdir(cursorPlans).catch(() => [] as string[]);
@@ -119,11 +123,14 @@ try {
       ],
     },
   ];
-  const built = await turn(scope, approved, { permissionMode: 'auto', cwd });
+  // The gateway takes its own ExitPlanMode call out of the history, as it does for Claude Code.
+  const sent = withoutPlanApprovalCalls({ model: route, messages: approved }).messages ?? approved;
+  const built = await turn(scope, sent, { permissionMode: 'auto', cwd });
+  assert.doesNotMatch(text(built), /Outer history changed/, 'Approval looked like a rewrite');
   assert.match(await readFile(target, 'utf8'), /hello/i, 'The approved plan was not built');
 
   const compacted: NonNullable<MessagesRequest['messages']> = [
-    ...approved,
+    ...sent,
     { role: 'assistant', content: built.content },
     {
       role: 'user',
