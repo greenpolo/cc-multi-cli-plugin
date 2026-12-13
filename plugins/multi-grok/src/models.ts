@@ -15,11 +15,41 @@ const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const satisfies rea
 
 /**
  * The rows `/model` shows when `MULTI_GROK_MODELS` picks none: Auto, Grok's newest and
- * Composer (the model Cursor made). Every other model the account has stays reachable as
- * `multi/grok/<id>`; a full list of ~57 rows would bury the picker, and short ids such as
- * `gemini-…` or `gpt-…` would collide with the providers that own those models.
+ * Composer's newest (the model Cursor made), read from the account's own list so a new
+ * release such as Grok 4.8 shows without a Multi update. Every other model the account
+ * has stays reachable as `multi/grok/<id>`; a full list of ~57 rows would bury the picker,
+ * and short ids such as `gemini-…` or `gpt-…` would collide with the providers that own
+ * those models.
  */
-const DEFAULT_ROWS = ['default', 'grok-4.7', 'composer-2.5'];
+const DEFAULT_FAMILIES = [/^grok-(\d+(?:\.\d+)*)$/, /^composer-(\d+(?:\.\d+)*)$/];
+
+/** `4.10` sorts after `4.9`: each dotted part compares as a number. */
+function newer(a: string, b: string): boolean {
+  const left = a.split('.').map(Number);
+  const right = b.split('.').map(Number);
+  for (let index = 0; index < Math.max(left.length, right.length); index++) {
+    const difference = (left[index] ?? 0) - (right[index] ?? 0);
+    if (difference) {
+      return difference > 0;
+    }
+  }
+  return false;
+}
+
+/** The newest plain release of each default family the account lists, after Auto. */
+function defaultRows(models: readonly GrokModel[]): string[] {
+  const newest = DEFAULT_FAMILIES.flatMap((family) => {
+    let best: { id: string; version: string } | undefined;
+    for (const { id } of models) {
+      const version = family.exec(id)?.[1];
+      if (version && (!best || newer(version, best.version))) {
+        best = { id, version };
+      }
+    }
+    return best ? [best.id] : [];
+  });
+  return [...(models.some((model) => model.id === 'default') ? ['default'] : []), ...newest];
+}
 
 export interface GrokModel {
   id: string;
@@ -117,7 +147,7 @@ export function grokDefaultWorkerModel(models: readonly GrokModel[]): string | u
 export function grokPickerOptions(models: readonly GrokModel[], selection?: string): GrokModel[] {
   const wanted =
     selection === undefined
-      ? DEFAULT_ROWS.filter((id) => models.some((model) => model.id === id))
+      ? defaultRows(models)
       : [
           ...new Set(
             selection

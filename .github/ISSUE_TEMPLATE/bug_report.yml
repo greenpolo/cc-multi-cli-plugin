@@ -38,9 +38,9 @@ body:
       label: What happened?
       description: What did you run, what did you expect, what did you get?
       placeholder: |
-        I ran `claude-multi` and asked openai-luna-high to fix foo.js.
-        I expected the worker to edit foo.js and report what it changed.
-        Instead the worker failed with "OpenAI returned HTTP 400" after 8 minutes.
+        I ran `claude`, picked GPT-6.2 Sol in `/model` and asked it to fix foo.js.
+        I expected it to edit foo.js and report what it changed.
+        Instead it failed with "OpenAI returned HTTP 400" after 8 minutes.
     validations:
       required: true
 

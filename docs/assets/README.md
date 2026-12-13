@@ -47,13 +47,14 @@ with unused terminal rows trimmed. No model-generated UI or invented results.
 
 ## Multi-provider worker showcase
 
-`multi-provider-workers.svg` is the README's editable illustration, based on the
-real Luna capture above. It adds Grok 4.6 through Grok Build (then Cursor) and Gemini 3.8 Flash
-through Antigravity alongside two GPT-5.6 Luna workers. The prompt, launch list,
-worker rows, and additional elapsed times are edited to illustrate the combined
-workflow; they are not evidence of a live mixed-provider run. No extra inference
-was used to create this version. The README caption labels it as an illustration
-and links here for provenance.
+`multi-provider-workers.svg` is the README's editable illustration, laid out from the
+real Luna capture above and redrawn for the current lineup: Claude Fable 5.2 runs two
+GPT-6.2 Sol workers, Grok 4.7 through Grok Build and Gemini 4 Neon through Antigravity,
+all as Claude's own `Explore` agent with the provider model named on the Agent call. The
+prompt, launch list, worker rows, steps and elapsed times are edited to illustrate the
+combined workflow; they are not evidence of a live mixed-provider run. No extra inference
+was used to create this version. The README caption labels it as an illustration and
+links here for provenance.
 
 Edit the SVG text elements directly. The asset is self-contained, with accessible
 title and description, no scripts, and no external fonts or image requests.

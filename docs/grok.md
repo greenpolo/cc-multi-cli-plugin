@@ -23,8 +23,9 @@ reset.
 ## Models
 
 The picker reads the models grok itself offers when it starts. By default it shows
-three rows, labelled `Grok Build - <name>`: Auto (`default`), `grok-4.7` and
-`composer-2.5`. Every other model your account has stays reachable as
+three rows, labelled `Grok Build - <name>`: Auto (`default`), the newest Grok (such as
+`grok-4.8`) and the newest Composer (such as `composer-2.5`), read from your account's
+list, so a new release shows without a Multi update. Every other model your account has stays reachable as
 `multi/grok/<id>`. `MULTI_GROK_MODELS` sets the rows to a comma-separated list of IDs.
 
 `/effort` sets the model's reasoning effort where the model offers one; an effort the

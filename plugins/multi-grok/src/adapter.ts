@@ -73,7 +73,7 @@ const adapter: ProviderAdapter = {
   },
   environment: {
     MULTI_GROK_MODELS:
-      'comma-separated Grok Build model IDs to show in /model (default: default, grok-4.7, composer-2.5)',
+      'comma-separated Grok Build model IDs to show in /model (default: Auto and the newest Grok and Composer)',
   },
 };
 

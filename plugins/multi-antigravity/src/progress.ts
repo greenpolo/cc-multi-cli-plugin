@@ -10,7 +10,7 @@ type StepUpdate = Extract<AntigravityStreamEvent, { event: 'step_update' }>['ste
 
 /**
  * The toolset `agy` announces in its `init` event, as captured from agy with
- * gemini-3.8-flash (`test/unit/fixtures/antigravity`). The mod registers a display
+ * gemini-3.8-flash (since retired). The mod registers a display
  * row for each at session start; a CLI that announces more adds them at once.
  */
 export const ANTIGRAVITY_TOOLS: readonly string[] = [

@@ -16,15 +16,16 @@ Multi brings external models and coding harnesses into one Claude Code session t
 
 [Quick start](#install) · [Providers](#providers) · [Documentation](#documentation) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
-![Illustration of Fable 5.1 coordinating GPT-5.6 Luna, Grok 4.6, and Gemini 3.8 Flash workers](docs/assets/multi-provider-workers.svg)
+![Illustration of Fable 5.2 coordinating GPT-6.2 Sol, Grok 4.7, and Gemini 4 Neon workers](docs/assets/multi-provider-workers.svg)
 
-*Illustration of the multi-provider workflow, edited from a live Luna terminal capture; not a recording of a mixed-provider run. [Asset provenance](docs/assets/README.md#multi-provider-worker-showcase).*
+*Illustration of the multi-provider workflow, redrawn from a live terminal capture; not a recording of a mixed-provider run. [Asset provenance](docs/assets/README.md#multi-provider-worker-showcase).*
 
 ## Why Multi?
 
 - **Choose your model in place.** Switch through `/model` and select supported reasoning effort with `/effort`.
 - **Delegate to provider workers.** Any agent type, Claude's built-ins or your own, runs on a provider model the Agent tool names (`model: "gemini-4-neon"`), keeping its own instructions and tools; native actions appear as tool rows under the harness's own tool names.
 - **Keep native execution.** OpenAI and Zen use Claude Code's tools; Antigravity and Grok Build run their own CLI tools.
+- **Claude Code features keep working.** With Gemini or Grok as the main agent, plans land in Claude's own plan menu, `/compact` compacts the CLI's context too, and the CLI can start Claude subagents.
 - **Carry your session forward.** Resume saved sessions, and keep Remote Control when signed in to claude.ai.
 - **Just Claude Code.** Install the plugins and run `claude` as usual, in the terminal or the Claude desktop app's Code tab.
 - **Stay in control.** Claude's permission mode and explicit tool restrictions govern provider dispatch.
