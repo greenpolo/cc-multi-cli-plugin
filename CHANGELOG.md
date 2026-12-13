@@ -6,6 +6,13 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 
 ## Unreleased
 
+- **GPT follows Claude Code's workflow more like Claude does.** Multi's short OpenAI note
+  now tells GPT to enter Plan mode only when asked, to finish work it is allowed to do
+  instead of ending on an offer, to answer questions and chat without starting work,
+  and to say what it did not run or verify. A lab test on GPT-6 Luna showed GPT reads
+  EnterPlanMode's description literally once it is loaded; the other lines come from
+  the Codex CLI's own prompt.
+
 - **Cursor is now Grok Build.** Cursor renamed itself Grok Build on 2026-11-30 and ships
   one `grok` CLI for Grok, Composer and the rest of the plan's models. The `multi-cursor`
   plugin and the Cursor SDK are gone; `multi-grok` covers both, signed in with
