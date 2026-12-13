@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { ProviderAdapter } from '../../multi-core/src/kit/adapter.ts';
 import { readCodexAuth } from './auth.ts';
 import { openaiSignaturePrefixes, prepareOpenAIRequest } from './gateway-request.ts';
-import { MODELS, OPENAI_DEFAULT_WORKER_MODEL } from './models.ts';
+import { CONTEXT_WINDOWS, MODELS, OPENAI_DEFAULT_WORKER_MODEL } from './models.ts';
 import { openAIUsageReader } from './usage-adapter.ts';
 
 /** Codex's own login decides whether the rows exist. */
@@ -29,6 +29,7 @@ const adapter: ProviderAdapter = {
           label: model,
           description: 'OpenAI subscription · native Claude Code harness',
           adjustableEffort: true,
+          contextWindow: CONTEXT_WINDOWS[model],
         })),
       worker: { defaultId: () => OPENAI_DEFAULT_WORKER_MODEL },
       fallbackModel: `multi/openai/${MODELS['openai-luna']}`,

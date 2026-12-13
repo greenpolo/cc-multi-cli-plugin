@@ -10,6 +10,8 @@ interface ModelOption {
   model: string;
   label: string;
   description: string;
+  /** Not a picker field: written as the row's `modelSettings` auto-compact window. */
+  contextWindow?: number;
 }
 
 export interface LaunchSettings {
@@ -91,10 +93,15 @@ async function readSettings(value: string) {
   return extra;
 }
 
-/** Client compatibility only, not provider equivalence. Both profiles default to 200K
- * in Claude 2.1.267; newer xhigh profiles imply native 1M and are deliberately not used.
+/** Client compatibility only, not provider equivalence. Both 200K profiles cap any window
+ * at 200K. A row with a larger known window takes a native 1M profile, and its
+ * `modelSettings` auto-compact window (install/installation.ts) brings Claude Code's window
+ * down to the provider's own; Claude Code caps an auto-compact window at the profile's.
  * Provider validation remains authoritative for every requested effort value. */
-function pickerProfile(adjustableEffort: boolean): string {
+function pickerProfile(adjustableEffort: boolean, contextWindow: number | undefined): string {
+  if (contextWindow !== undefined && contextWindow > 200_000) {
+    return 'claude-sonnet-5';
+  }
   return adjustableEffort ? 'claude-sonnet-4-6' : 'claude-haiku-4-5';
 }
 
@@ -103,12 +110,15 @@ export function pickerSettings(providers: ConnectedProviders, fullCatalog = fals
   return {
     modelPicker: {
       options: Object.values(providers).flatMap((provider) =>
-        provider.rows(fullCatalog).map(({ model, label, description, adjustableEffort }) => ({
-          model,
-          label,
-          description,
-          behavesAs: pickerProfile(adjustableEffort),
-        })),
+        provider
+          .rows(fullCatalog)
+          .map(({ model, label, description, adjustableEffort, contextWindow }) => ({
+            model,
+            label,
+            description,
+            behavesAs: pickerProfile(adjustableEffort, contextWindow),
+            ...(contextWindow === undefined ? {} : { contextWindow }),
+          })),
       ),
     },
   };
