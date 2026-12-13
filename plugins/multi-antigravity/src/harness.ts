@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -12,6 +13,7 @@ import {
   CliHarness,
   type CliTurn,
   commitHarnessResponse,
+  compactInstructions,
   continuation,
   digest,
   type HarnessExchange,
@@ -29,10 +31,12 @@ import {
   safeText,
   stderrDiagnostics,
   terminalSuffix,
+  withClaudeSkillFiles,
   writeNotices,
 } from '../../multi-core/src/kit/harness.ts';
 import { isRecord, settleOrAbort } from '../../multi-core/src/kit/util.ts';
 import { antigravityAgentsDirectory, ensureAntigravityAgent } from './agents.ts';
+import { serveClaudeCalls } from './claude-calls.ts';
 import type {
   AntigravityResult,
   AntigravityRunResult,
@@ -51,7 +55,7 @@ import {
 import { antigravityHistoryHash, prepareAntigravityRequest } from './request.ts';
 import { ANTIGRAVITY_DOOR_HOSTS, ensureStandIns, StandIns, type StandInTurn } from './stand-ins.ts';
 import {
-  type AntigravityProcess,
+  AntigravityProcess,
   AntigravityProcesses,
   type AntigravityProcessSpec,
   type AntigravityTurnPolicy,
@@ -68,6 +72,8 @@ export type ObserveAntigravityTurn = (
 
 const PROVIDER = 'antigravity';
 const TAG = 'Antigravity';
+/** Claude Code tools that carry out agy's own question box and timers. */
+const CLAUDE_CALL_TOOLS = ['AskUserQuestion', 'ScheduleWakeup', 'CronCreate'];
 const SESSION_VERSION = 2;
 
 type Saved = HarnessSessionBase & {
@@ -147,6 +153,8 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
   private readonly checkPermissions: CheckAntigravityPermissions;
   private readonly agentsDirectory: string;
   private readonly brainDirectory: string;
+  /** Where each agy's rules file lives (`stream.ts`). */
+  private readonly policyDirectory: string;
   private unindexedSteps = 0;
   /** Each agy's stand-ins, by its key through the provider door. */
   private readonly standIns = new Map<string, StandIns>();
@@ -197,8 +205,9 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
     });
     this.models = models;
     this.observeTurn = observeTurn;
+    this.policyDirectory = path.join(stateDirectory, 'policy');
     this.processes = new AntigravityProcesses({
-      policyDirectory: path.join(stateDirectory, 'policy'),
+      policyDirectory: this.policyDirectory,
       platform,
     });
     this.checkPermissions = checkPermissions ?? missingPermissions;
@@ -279,6 +288,8 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
         ...customAgent(context),
         plan,
       });
+      // Claude Code's skills, as agy uses its own: by reading each one's file where it is.
+      prepared.prompt = await withClaudeSkillFiles(prepared.prompt, cwd);
       const standInTurn = await this.standInTurn(turn, plan);
       // A custom Claude agent's body replaces agy's own system prompt, as it replaces Claude's.
       const agent =
@@ -357,6 +368,7 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
       const mailbox = context.compaction === undefined ? turn.mailbox : undefined;
       mailbox?.open((text) => agy.post(text));
       standIns?.bind(standInTurn);
+      const stopCalls = this.serveCalls(agy, turn);
       try {
         outcome = await settleOrAbort(
           agy.run({
@@ -381,6 +393,7 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
           });
         }
       } finally {
+        stopCalls();
         standIns?.bind(undefined);
         mailbox?.close();
         this.processes.release(agy, { failed });
@@ -633,6 +646,65 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
     return { call, mailbox, types: names, digest };
   }
 
+  /**
+   * agy's own question box and timers, carried out by Claude Code's while the turn runs
+   * (`claude-calls.ts`): only the tools Claude Code offers this request, and none to a
+   * compaction turn. Returns what stops serving them.
+   */
+  private serveCalls(agy: AntigravityProcess, turn: CliTurn<AntigravityModel>): () => void {
+    const tools = turn.tools;
+    const offered = CLAUDE_CALL_TOOLS.filter((name) => tools?.offers(name));
+    if (!tools || !offered.length || turn.context.compaction !== undefined) {
+      return () => undefined;
+    }
+    const controller = new AbortController();
+    void serveClaudeCalls(
+      agy.calls,
+      offered,
+      (request) =>
+        offered.includes(request.tool)
+          ? tools.call(request.tool, request.input)
+          : Promise.reject(new Error(`Claude Code offers no tool named ${request.tool} here.`)),
+      controller.signal,
+    ).catch(() => {
+      // Calls that cannot be served leave agy's own tools to answer.
+    });
+    return () => controller.abort();
+  }
+
+  /**
+   * Claude Code's `/btw`: a fresh agy with no tools answers it from the conversation Claude
+   * Code sends, as Claude answers in a fork, so neither the question nor its answer joins
+   * the native conversation. agy's own `/btw` needs its interactive screen: a background
+   * agy ends with an error on it (agy 1.5.25).
+   */
+  async sideQuestion(body: MessagesRequest, signal: AbortSignal, cwd = process.cwd()) {
+    const model = this.selection(body);
+    const { prompt } = prepareAntigravityRequest(body, model.id);
+    const agy = new AntigravityProcess(processSpec(cwd, model, undefined, undefined, undefined), {
+      identity: `side-question-${randomUUID()}`,
+      policyFile: path.join(this.policyDirectory, `${randomUUID()}.json`),
+      platform: this.platform,
+    });
+    try {
+      const outcome = await settleOrAbort(
+        agy.run({
+          text: prompt,
+          policy: { denied: antigravityCompactionDenyList(), allowed: null, readShell: null },
+          signal,
+        }),
+        signal,
+        'Antigravity side question',
+      );
+      if (outcome.result.status !== 'SUCCESS') {
+        throw new Error(outcome.result.error ?? 'Antigravity ended without an answer');
+      }
+      return outcome.result.response ?? '';
+    } finally {
+      await agy.close();
+    }
+  }
+
   /** The stand-ins of an agy behind the door, kept for as long as that agy runs. */
   private standInsOf(agy: AntigravityProcess): StandIns | undefined {
     const key = agy.door?.key;
@@ -683,28 +755,6 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
     }
     observeAntigravityStep(update, actions, () => `tool-${++this.unindexedSteps}`);
   }
-}
-
-/**
- * The instructions the user typed after `/compact`, which Claude Code puts at the end of its
- * summary request under "Additional Instructions:". agy's own `/compact` takes them too.
- */
-function compactInstructions(body: MessagesRequest): string {
-  const last = body.messages?.at(-1);
-  const content = last?.role === 'user' ? last.content : undefined;
-  const text =
-    typeof content === 'string'
-      ? content
-      : (content ?? [])
-          .map((block) => (block.type === 'text' ? (block.text ?? '') : ''))
-          .join('\n');
-  const marker = text.lastIndexOf('Additional Instructions:');
-  if (marker === -1) {
-    return '';
-  }
-  const rest = text.slice(marker + 'Additional Instructions:'.length);
-  const end = rest.search(/\n\s*\n(?:For this reply only|Keep this part)/);
-  return (end === -1 ? rest : rest.slice(0, end)).trim().slice(0, 4000);
 }
 
 function appendDiagnostics(response: HarnessResponse, result: AntigravityResult, stderr: string) {

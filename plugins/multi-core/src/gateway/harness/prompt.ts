@@ -39,7 +39,7 @@ const CATALOGUES: readonly RegExp[] = [
  * The forwarded prompt: catalogues out, instructions in. A CLI offered Claude Code's
  * Agent tool keeps the agent types, which that tool's description refers to.
  */
-export function withoutClaudeCatalogues(text: string, keepAgentTypes = false): string {
+function withoutClaudeCatalogues(text: string, keepAgentTypes = false): string {
   return text.replace(SYSTEM_REMINDER, (block) =>
     CATALOGUES.some(
       (catalogue) => !(keepAgentTypes && catalogue === AGENT_TYPES) && catalogue.test(block),
@@ -163,4 +163,26 @@ function validateNativeMessages(body: MessagesRequest, provider: string): void {
   ) {
     throw new Error(`${provider} requires a valid thinking configuration`);
   }
+}
+
+/**
+ * The instructions the user typed after `/compact`, which Claude Code puts at the end of its
+ * summary request under "Additional Instructions:". agy's own `/compact` takes them too.
+ */
+export function compactInstructions(body: MessagesRequest): string {
+  const last = body.messages?.at(-1);
+  const content = last?.role === 'user' ? last.content : undefined;
+  const text =
+    typeof content === 'string'
+      ? content
+      : (content ?? [])
+          .map((block) => (block.type === 'text' ? (block.text ?? '') : ''))
+          .join('\n');
+  const marker = text.lastIndexOf('Additional Instructions:');
+  if (marker === -1) {
+    return '';
+  }
+  const rest = text.slice(marker + 'Additional Instructions:'.length);
+  const end = rest.search(/\n\s*\n(?:For this reply only|Keep this part)/);
+  return (end === -1 ? rest : rest.slice(0, end)).trim().slice(0, 4000);
 }

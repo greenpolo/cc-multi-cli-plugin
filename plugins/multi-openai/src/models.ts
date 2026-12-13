@@ -1,6 +1,6 @@
 export const MODELS = {
   'openai-sol': 'gpt-6.2-sol',
-  'openai-astra': 'gpt-6.2-astra',
+  'openai-astra': 'gpt-6.3-astra',
   'openai-terra': 'gpt-6.1-terra',
   'openai-luna': 'gpt-6-luna',
 };

@@ -30,7 +30,7 @@ assert(
 );
 assert(
   names.every((name) => name === 'sonnet' || Object.values(MODELS).includes(name)),
-  'This Claude tool-review test supports only Claude/OpenAI; native Cursor is unsupported.',
+  'This Claude tool-review test supports only Claude/OpenAI; native harnesses are unsupported.',
 );
 const cases = names.length
   ? [{ name: names[0], worker: args.includes('--worker') }]

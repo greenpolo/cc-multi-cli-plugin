@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs, stripVTControlCharacters } from 'node:util';
-import { hookCommand } from '../../plugins/multi-antigravity/src/hooks.ts';
+import { hookCommand } from '../../plugins/multi-core/src/kit/util.ts';
 import { isolatedEnvironment } from './environment.ts';
 import type { HookInput, TranscriptEntry } from './native-events.ts';
 import { pty, skipIfPtyUnsupported } from './native-pty.ts';
@@ -25,7 +25,7 @@ if (values.help) {
 }
 assert(
   !values.model || values.model.startsWith('multi/openai/'),
-  'This Claude tool-permission test supports OpenAI; native Cursor is unsupported.',
+  'This Claude tool-permission test supports OpenAI; native harnesses are unsupported.',
 );
 assert(!values.mode || modes.includes(values.mode), 'Unknown permission mode');
 if (skipIfPtyUnsupported()) {

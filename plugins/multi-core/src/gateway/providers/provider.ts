@@ -29,6 +29,8 @@ export interface ProviderManifest {
    * for an enabled provider with no models, and a request to a provider it lacks is told. */
   signIn?: string;
   usage: { name: string; url?: string; unavailable: string[] };
+  /** Earlier providers this one took over (their product became this one), by name. */
+  replaces?: string[];
 }
 
 function strings(value: unknown): value is string[] {
@@ -47,7 +49,8 @@ function parseManifest(value: unknown, file: string): ProviderManifest {
     typeof value.runs !== 'string' ||
     !isRecord(usage) ||
     typeof usage.name !== 'string' ||
-    !strings(usage.unavailable)
+    !strings(usage.unavailable) ||
+    (value.replaces !== undefined && !strings(value.replaces))
   ) {
     throw new Error(`Invalid provider manifest ${file}`);
   }
@@ -90,6 +93,11 @@ export function providerManifests(): readonly ProviderManifest[] {
 
 export function providerManifest(name: string | undefined): ProviderManifest | undefined {
   return name === undefined ? undefined : BY_NAME.get(name);
+}
+
+/** The provider that took over a former one (`replaces`), if any. */
+export function successorOf(name: string): ProviderManifest | undefined {
+  return MANIFESTS.find((manifest) => manifest.replaces?.includes(name));
 }
 
 /** The folder a provider's code lives in, for loading its adapter. */

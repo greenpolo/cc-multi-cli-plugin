@@ -1,8 +1,7 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { atomicWriteFile, lockStateFile } from '../../multi-core/src/kit/util.ts';
+import { atomicWriteFile, hookCommand, lockStateFile } from '../../multi-core/src/kit/util.ts';
 
 const namespace = 'multi-cli-antigravity';
 /** Long enough for a concurrent launch's read and atomic rewrite of the hook file. */
@@ -61,6 +60,7 @@ export function antigravitySettingsFile(options: AntigravityPathOptions = {}): s
 function antigravityHookDefinition(platform: NodeJS.Platform = process.platform) {
   const command = hookCommand(new URL('./permission-hook.ts', import.meta.url), platform);
   const inbox = hookCommand(new URL('./inbox-hook.ts', import.meta.url), platform);
+  const question = hookCommand(new URL('./question-hook.ts', import.meta.url), platform);
   return {
     PreToolUse: [
       {
@@ -72,7 +72,25 @@ function antigravityHookDefinition(platform: NodeJS.Platform = process.platform)
               platform === 'win32'
                 ? command
                 : `if [ -n "\${MULTI_ANTIGRAVITY_POLICY+x}\${MULTI_ANTIGRAVITY_DENY+x}" ]; then ${command}; fi`,
-            timeout: 10,
+            // A `schedule` call waits here while Claude Code sets the timer (claude-calls.ts).
+            timeout: 60,
+          },
+        ],
+      },
+    ],
+    // agy answers its own question box at once in the background; this one waits for the
+    // person's answer in Claude's (`question-hook.ts`), up to six hours.
+    PostToolUse: [
+      {
+        matcher: 'ask_question',
+        hooks: [
+          {
+            type: 'command',
+            command:
+              platform === 'win32'
+                ? question
+                : `if [ -n "\${MULTI_ANTIGRAVITY_CALLS+x}" ]; then ${question}; fi`,
+            timeout: 6 * 60 * 60,
           },
         ],
       },
@@ -147,18 +165,4 @@ export async function ensureAntigravityHooks(
   if (JSON.stringify(hooks[namespace]) !== JSON.stringify(antigravityHookDefinition(platform))) {
     await installAntigravityHook(globalFile, options);
   }
-}
-
-export function hookCommand(file: URL, platform: NodeJS.Platform = process.platform): string {
-  return [process.execPath, fileURLToPath(file)]
-    .map((value) => {
-      if (platform !== 'win32') {
-        return `'${value.replaceAll("'", "'\\''")}'`;
-      }
-      if (/["%\r\n!]/.test(value)) {
-        throw new Error('Unsupported characters in hook path');
-      }
-      return `"${value}"`;
-    })
-    .join(' ');
 }

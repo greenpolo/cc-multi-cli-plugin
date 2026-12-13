@@ -5,7 +5,7 @@ import { register as registerCompaction } from './compact.ts';
 import { isActive, postJson, type Wire } from './gateway.ts';
 import { register as registerLifecycle } from './lifecycle.ts';
 import { type PromptSnapshot, recordPrompt, snapshotKey } from './policy.ts';
-import { isHarnessModel } from './provider.ts';
+import { isHarnessModel, modelProviderLabel } from './provider.ts';
 import {
   callDisplayRow,
   isDisplayTool,
@@ -15,6 +15,7 @@ import {
 } from './rows.ts';
 import { HANDSHAKE_MS, nodeOf, noticeText, readHandshake, stopServed } from './serve.ts';
 import { defined } from './state.ts';
+import { unsupportedNotice } from './unsupported.ts';
 import { register as registerUsage } from './usage.ts';
 import { register as registerWorkers } from './workers.ts';
 
@@ -53,7 +54,11 @@ const rowsClient = ($: EngineInterface): RowsClient => ({
   register: (tool) => $.tool.register(tool),
 });
 
-type PromptEvent = { session_id: string; cwd: string; permission_mode?: string };
+type PromptEvent = {
+  session_id: string;
+  cwd: string;
+  permission_mode?: string;
+};
 
 // Claude Code 2.1.272 loads exactly one entry from hooks.json `modules`; compose here.
 // What the hooks keep lives in `$.state` (`state.ts`), so a hot reload loses none of it.
@@ -85,6 +90,12 @@ export const register: Register = (on, options) => {
   });
   on('classic.UserPromptSubmit', async ($, event, next) => {
     await recordSnapshot($, event);
+    return next(event);
+  });
+  // Every slash command, built-ins included (they fire no prompt hook): one that does
+  // nothing on the main Multi model still runs, with one line that says so.
+  on('command.run', async ($, event, next) => {
+    await warnUnsupported($, event.command);
     return next(event);
   });
   on('classic.SessionStart', async ($, event, next) => {
@@ -296,6 +307,15 @@ async function recordSnapshot($: EngineInterface, event: PromptEvent) {
   if (isHarnessModel(model)) {
     // The display rows of this prompt's native run anchor only once their tools exist.
     await syncDisplayTools(rowsClient($));
+  }
+}
+
+/** One line when the person runs a Claude Code command the main model cannot honor. */
+async function warnUnsupported($: EngineInterface, command: string) {
+  const model = await $.session.model();
+  const notice = unsupportedNotice(command, model, modelProviderLabel(model) ?? 'this model');
+  if (notice) {
+    $.ui.toast(noticeText(notice));
   }
 }
 

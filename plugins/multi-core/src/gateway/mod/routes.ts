@@ -40,7 +40,6 @@ export interface ModRouteContext {
   cancelRun?: (scope: string) => void;
   permissionModes?: PermissionModes;
   receipts?: ReceiptLedger;
-  billed?: { scope: string; read(session: string): Promise<unknown> };
   dashboard?: ProviderUsageDashboard;
   rows?: DisplayRows;
   /** The per-session keys; a detached session's key is dropped with the session. */
@@ -56,13 +55,13 @@ export async function handleModRoute(
   parsed: unknown,
   context: ModRouteContext,
 ) {
-  const { bridge, receipts, billed, dashboard, rows } = context;
+  const { bridge, receipts, dashboard, rows } = context;
   try {
     if (['/multi/mod/usage', '/multi/mod/usage/complete'].includes(url.pathname)) {
       if (!receipts) {
         throw new Error('Usage accounting is unavailable');
       }
-      return reply(res, await usageRoute(req, url, parsed, receipts, billed, dashboard));
+      return reply(res, await usageRoute(req, url, parsed, receipts, dashboard));
     }
     switch (url.pathname) {
       case '/multi/mod/telemetry':

@@ -57,11 +57,9 @@ export interface ConnectedProvider {
   /** `harness` providers: extra judgement of Claude's tool rules; throws to refuse. */
   checkRules?: (rules: string[] | undefined) => void;
   usage?: ProviderUsageReader;
-  /** Billed usage per native agent, for receipts; `scope` says what it covers. */
-  billed?: { scope: string; read(session: string): Promise<unknown> };
 }
 
-/** A command a provider owns, such as `--cursor-login` (`/multi-core:login`). */
+/** A command a provider owns, such as `--openai-login` (`/multi-core:login`). */
 interface ProviderCommand {
   help: string;
   run(): Promise<void>;

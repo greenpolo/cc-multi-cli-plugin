@@ -166,6 +166,35 @@ conversation. Each session writes the stand-in agents to `~/.gemini/config/agent
 in `agy` used on its own they do nothing but say so. Antigravity workers get no Agent tool,
 as Claude's own subagents get none. Plan turns start no Claude subagents.
 
+## Claude Code's question box, timers, /btw and skills
+
+With Gemini as the main agent, agy's own features that Claude Code also has are carried out
+by Claude Code's, so they look and act as they do with Claude:
+
+- **Questions.** Gemini asks with agy's own `ask_question`. A background agy answers its own
+  question box at once ("User Skipped"); Multi's `PostToolUse` hook on `ask_question`
+  (`question-hook.ts`) instead shows the question in Claude's own question box
+  (AskUserQuestion) and gives Gemini your answer in agy's own result format. Claude's box
+  holds one to four questions of two to four options; a question it cannot hold keeps agy's
+  own result. AskUserQuestion exists only in an interactive session, and Plan admits it.
+  The hook waits up to six hours for an answer.
+- **Timers and `/loop`.** Gemini sets a timer with agy's own `schedule`. In the background,
+  agy's own timer would hold the turn open until it fires; instead Multi's permission hook
+  hands it to Claude Code (`ScheduleWakeup` for one within the hour, at least 60 s;
+  `CronCreate` for a later one or a cron schedule), and agy's model reads that Claude Code
+  holds it. When it fires, its prompt arrives as a new message, as any Claude wake-up does.
+- **`/btw`.** Claude Code's side question goes to a fresh agy with no tools, with the
+  conversation Claude Code sends, so neither the question nor its answer joins Gemini's
+  conversation. agy's own `/btw` ends a background agy with an error (agy 1.5.25).
+- **Skills.** Claude Code lists its skills for its Skill tool, which agy does not have.
+  The list Gemini reads names each skill's own file instead (project, user and plugin
+  skills, read where they are; nothing is copied), and Gemini reads it when a skill fits,
+  as it does its own skills. Skills built into Claude Code have no file and are left out.
+  A skill you type as a command already carries its instructions.
+
+Claude Code's to-do list is off by default since Claude Code 2.1.233, so agy's own step list
+(`update_steps`, its `task.md`) shows only as agy's actions.
+
 ## Continuation, caching and failures
 
 State is isolated by Claude session, worker, provider, and canonical workspace.

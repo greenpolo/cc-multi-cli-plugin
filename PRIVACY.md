@@ -13,9 +13,8 @@ their own data handling and privacy policies.
 | Anthropic | `https://api.anthropic.com` through Claude's configured connection | Claude Messages requests, conversation context, tools, and attachments. |
 | OpenAI | Codex app-server and `https://chatgpt.com/backend-api/codex` | Selected conversation, instructions, tools, and attachments; Codex handles authentication. |
 | Zen | `https://opencode.ai/zen/v1/` | Selected conversation, instructions, tools, and attachments. |
-| Cursor | Official Cursor SDK | Selected conversation, workspace context, tools, and tool results through the SDK's native run. |
 | Antigravity | Official `agy` CLI | Selected conversation, workspace context, tools, and tool results through the CLI's native run. |
-| Grok | Official Grok Build CLI | Selected conversation, workspace context, tools, and tool results through the CLI's native run. |
+| Grok Build | Official `grok` CLI (formerly Cursor) | Selected conversation, workspace context, tools, and tool results through the CLI's native run. |
 
 Native tools can read workspace files, run commands, and contact services allowed
 by the effective provider and Claude permissions. Inference follows the selected
@@ -30,11 +29,10 @@ provider's policies.
 | Item | Path |
 | --- | --- |
 | Codex authentication | Codex's `auth.json`: `$CODEX_HOME/auth.json`, or `~/.codex/auth.json`. |
-| Cursor SDK authentication and state | Cursor-owned files, including `~/.cursor/sdk/auth.json`; Multi run state is `~/.cursor/multi-harness/` on Unix and `$LOCALAPPDATA/.cursor/multi-harness/` on Windows. |
 | Zen authentication | `$OPENCODE_AUTH_FILE`, or `$XDG_DATA_HOME/opencode/auth.json` (default `~/.local/share/opencode/auth.json`) on Unix and `%LOCALAPPDATA%/opencode/auth.json` on Windows. |
 | Antigravity hook and settings | `~/.gemini/config/hooks.json` and `~/.gemini/antigravity-cli/settings.json` on Unix; `%LOCALAPPDATA%/gemini/config/hooks.json` and `%LOCALAPPDATA%/gemini/antigravity-cli/settings.json` on Windows. |
 | Antigravity run state | The `multi-harness` directory beside Antigravity's settings file. It contains session and response records for continuation and recovery. |
-| Grok run state | The `multi-harness` directory under `~/.grok`. It contains session and response records for continuation and recovery. Grok's own sessions stay in `~/.grok/sessions`. |
+| Grok run state | The `multi-harness` directory under `~/.grok`. It contains session and response records for continuation and recovery, and the home folder grok runs with (`home/`: a settings file pointing shell commands at your real home, and a link to `~/.cursor`). Grok's own sessions stay in `~/.grok/sessions`. |
 | Multi installation state | `~/.local/share/multi-cli/`: `state.json` and the front door's certificate and key (`front-door/`). |
 | Claude settings entries | `env.NODE_EXTRA_CA_CERTS` and the `multi/` rows of `modelPicker` in Claude's user settings. |
 | Temporary gateway files | A `multi-native-settings-*` directory under the platform temporary directory. It is removed when the session ends. |
@@ -57,7 +55,7 @@ and execution state in provider-controlled locations.
 Stop active provider runs first, then run `/multi-core:uninstall`.
 
 This removes Multi's settings entries, certificate and installation state, not provider run
-records. To remove Multi run records, remove the Cursor, Antigravity, and Grok
+records. To remove Multi run records, remove the Antigravity and Grok
 `multi-harness` directories listed above. Optional receipt files and redirected
 trace logs must be removed separately. Remove temporary `multi-native-settings-*`
 directories left by interrupted runs. Use each provider's own commands and account controls to
