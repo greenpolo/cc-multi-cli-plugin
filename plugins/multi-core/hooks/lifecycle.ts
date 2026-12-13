@@ -277,7 +277,7 @@ async function forgetSession($: EngineInterface, sessionId: string, signal: Abor
   await forgetKey(wire($), sessionId);
 }
 
-/** `Cursor composer-2.5 · running 3s · read: a.ts`; a worker's line says it is one. */
+/** `Grok composer-2.5 · running 3s · read: a.ts`; a worker's line says it is one. */
 function statusText(status: Status, agentId: string | undefined) {
   const elapsed = Math.floor((status.elapsedMs ?? 0) / 1000);
   const name = workerName(status.model) ?? status.model;

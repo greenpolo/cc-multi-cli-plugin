@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export interface ExecutableOptions {
   platform?: NodeJS.Platform;
@@ -88,22 +89,6 @@ class UnsafeCommandArgumentError extends Error {
     this.name = 'UnsafeCommandArgumentError';
     this.argument = argument;
   }
-}
-
-/**
- * Whether `value` may travel as a command-line argument to this executable on
- * this platform. Only a non-shim `.cmd`/`.bat` launcher restricts arguments.
- */
-export function argvSafe(
-  executable: string,
-  value: string,
-  platform = process.platform,
-  shimOptions: ExecutableInvocationOptions = {},
-): boolean {
-  if (platform !== 'win32' || !/\.(?:cmd|bat)$/i.test(executable)) {
-    return true;
-  }
-  return resolveNpmShimTarget(executable, shimOptions) !== undefined || isCmdSafeArgument(value);
 }
 
 /** Invoke Windows command shims without shell:true, preserving argument boundaries. */
@@ -210,4 +195,22 @@ function quoteWindows(value: string): string {
     return value;
   }
   return `"${value.replaceAll(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`;
+}
+
+/**
+ * A shell command line that runs `file` with this Node, quoted for the platform's shell,
+ * for a CLI's hook configuration.
+ */
+export function hookCommand(file: URL, platform: NodeJS.Platform = process.platform): string {
+  return [process.execPath, fileURLToPath(file)]
+    .map((value) => {
+      if (platform !== 'win32') {
+        return `'${value.replaceAll("'", "'\\''")}'`;
+      }
+      if (/["%\r\n!]/.test(value)) {
+        throw new Error('Unsupported characters in hook path');
+      }
+      return `"${value}"`;
+    })
+    .join(' ');
 }

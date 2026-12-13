@@ -6,7 +6,12 @@ import type { ToolAnswer } from '../claude-tools/offer.ts';
 import type { NativeHarness } from '../harness/native-harness.ts';
 import { MOD_KEY_HEADER, type ModSessionKeys } from '../mod/keys.ts';
 import type { PermissionContext } from '../providers/mode-hook.ts';
-import { harnessProvider, providerManifest, providerOf } from '../providers/provider.ts';
+import {
+  harnessProvider,
+  providerManifest,
+  providerOf,
+  successorOf,
+} from '../providers/provider.ts';
 import { isRecord } from '../util/record.ts';
 import { FRONT_DOOR_HOST, viaFrontDoor } from './front-door.ts';
 import type { MessagesRequest, TerminalEmit } from './messages.ts';
@@ -274,6 +279,10 @@ export function routeOf(model: string | null | undefined): string {
 
 /** What a request for a provider this session does not run is told. */
 export function unavailable(provider: string): string {
+  const successor = successorOf(provider);
+  if (successor && !providerManifest(provider)) {
+    return `multi/${provider} models are now ${successor.usage.name}: pick a ${successor.label} model (multi/${successor.name}/...) in /model.`;
+  }
   const manifest = providerManifest(provider);
   const label = manifest?.label ?? provider;
   return manifest?.signIn

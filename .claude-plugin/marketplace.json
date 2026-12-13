@@ -21,12 +21,6 @@
       "description": "ChatGPT models through Codex login"
     },
     {
-      "name": "multi-cursor",
-      "source": "./plugins/multi-cursor",
-      "version": "0.5.0",
-      "description": "Official Cursor SDK coding harness"
-    },
-    {
       "name": "multi-zen",
       "source": "./plugins/multi-zen",
       "version": "0.5.0",
@@ -42,7 +36,7 @@
       "name": "multi-grok",
       "source": "./plugins/multi-grok",
       "version": "0.5.0",
-      "description": "Official Grok Build CLI harness"
+      "description": "Official Grok Build CLI harness (Grok and the former Cursor)"
     }
   ]
 }

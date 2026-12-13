@@ -28,7 +28,6 @@ export async function usageRoute(
   url: URL,
   parsed: unknown,
   ledger: ReceiptLedger,
-  billed?: { scope: string; read(session: string): Promise<unknown> },
   dashboard?: ProviderUsageDashboard,
 ) {
   if (url.pathname === '/multi/mod/usage/complete') {
@@ -55,20 +54,6 @@ export async function usageRoute(
       throw new Error('Provider usage is unavailable');
     }
     return dashboard.read(session, url.searchParams.get('refresh') === 'true');
-  }
-  if (url.searchParams.get('billed') === 'true') {
-    if (!billed) {
-      return {
-        status: 'unavailable',
-        message: 'Billed usage is unavailable in this session.',
-      };
-    }
-    return {
-      scope: billed.scope,
-      currency: 'USD',
-      costUnit: 'cents',
-      agents: await billed.read(session),
-    };
   }
   return ledger.snapshot(session);
 }

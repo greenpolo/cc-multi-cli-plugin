@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // `/multi-core:login <provider>`: a provider's own sign-in, or one of its commands
-// (`--cursor-models`). Browser links are emitted by the provider-owned login process. Never
+// (`--grok-models`). Browser links are emitted by the provider-owned login process. Never
 // read tokens.
 import { loadProvider, loadProviders } from './gateway/providers/adapter.ts';
 import { providerManifest, providerManifests } from './gateway/providers/provider.ts';

@@ -1,10 +1,10 @@
-// Opt-in live contract for the official Grok Build CLI. The default run uses
-// three paid turns: one native write, one resumed read, and one turn whose shell
-// capability Claude removed, with a free cached replay proving that a saved
-// response does not repeat the write.
+// Opt-in live contract for Grok Build's CLI, driven over ACP (`grok agent --no-leader stdio`).
+// About seven short paid turns: a native write, a free replay, a follow-up in the same grok,
+// a shell command Claude's rules refuse, the home a command sees, a stopped turn, and a
+// follow-up in a new grok that resumes the session.
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { PermissionContext } from '../../plugins/multi-core/src/gateway/providers/mode-hook.ts';
@@ -12,17 +12,16 @@ import type {
   MessagesRequest,
   MessagesResponse,
 } from '../../plugins/multi-core/src/gateway/server/messages.ts';
-import type { GrokRunOptions, GrokStreamEvent } from '../../plugins/multi-grok/src/cli.ts';
-import { runGrok } from '../../plugins/multi-grok/src/cli.ts';
 import { GrokHarness } from '../../plugins/multi-grok/src/harness.ts';
+import { prepareGrokHome } from '../../plugins/multi-grok/src/home.ts';
 import { discoverGrokModels } from '../../plugins/multi-grok/src/models.ts';
 import { grokPermissionPolicy } from '../../plugins/multi-grok/src/permissions.ts';
-import { readGrokAuth } from '../../plugins/multi-grok/src/usage.ts';
+import { formatGrokUsage, readGrokUsage } from '../../plugins/multi-grok/src/usage.ts';
 
 const args = process.argv.slice(2);
 if (args.includes('--help')) {
   console.log(
-    'Usage: node test/live/native-grok.ts [--model MODEL] [--mode auto|acceptEdits|plan|bypassPermissions] [--mcp TOOL]\nDefault: three bounded turns plus a saved-response replay. Requires a Grok Build login. --mcp names one configured MCP tool and adds a turn that must be refused.',
+    'Usage: node test/live/native-grok.ts [--model MODEL]\nAbout seven short turns on one model (default grok-4.5, never a Fast preset). Requires grok login.',
   );
   process.exit(0);
 }
@@ -32,168 +31,112 @@ function option(name: string): string | undefined {
   return index === -1 ? undefined : args[index + 1];
 }
 
-const requestedMode = option('--mode') ?? 'auto';
-const mcpTool = option('--mcp');
-const modes = ['auto', 'acceptEdits', 'plan', 'bypassPermissions'] as const;
-assert(
-  modes.includes(requestedMode as (typeof modes)[number]),
-  `Unsupported mode: ${requestedMode}`,
-);
-
-const auth = await readGrokAuth();
-assert(auth.signedIn, 'Grok Build is not signed in. Run grok login first.');
-
-const models = await discoverGrokModels();
-const requested = option('--model');
-const model = requested
-  ? models.find((candidate) => candidate.id === requested || candidate.model === requested)
-  : (models.find((candidate) => candidate.default) ?? models[0]);
-assert(model, `Model is not advertised by grok models: ${requested}`);
-const route = model.model;
-
 const root = await mkdtemp(path.join(os.tmpdir(), 'native-grok-'));
 const cwd = path.join(root, 'workspace');
 const stateDirectory = path.join(root, 'state');
 await mkdir(cwd);
+const home = await prepareGrokHome(stateDirectory);
+const env = async () => home.env;
+
+const models = await discoverGrokModels({ env: process.env, home: home.env });
+const requested = option('--model') ?? 'grok-4.5';
+const model = models.find((candidate) => candidate.id === requested);
+assert(model, `Model is not offered by this account: ${requested}`);
+const route = model.model;
+console.log(JSON.stringify({ models: models.length, model: model.id }));
+console.log(JSON.stringify({ usage: formatGrokUsage(await readGrokUsage({ env: home.env })) }));
+
 const target = 'native-write-once.txt';
 const nonce = randomBytes(8).toString('hex');
 const scope = `live/${randomUUID()}`;
-const toolNames: string[] = [];
-const sessions: { session?: string; resume?: string }[] = [];
-const denials: string[] = [];
 
 function text(response: MessagesResponse): string {
   return response.content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('');
 }
 
-const run = async (options: GrokRunOptions) => {
-  sessions.push({ session: options.session, resume: options.resume });
-  const onEvent = options.onEvent;
-  const wrapped = (event: GrokStreamEvent) => {
-    if (event.event === 'tool_call' && event.call.toolName) {
-      toolNames.push(event.call.toolName);
-    }
-    if (event.event === 'tool_update' && event.call.status === 'failed') {
-      denials.push(JSON.stringify(event.call.content));
-    }
-    onEvent?.(event);
-  };
-  return runGrok({ ...options, onEvent: wrapped });
-};
-
-const harness = new GrokHarness(models, {
-  cwd,
-  stateDirectory,
-  run,
-  checkPermissions: async (runCwd, runContext) =>
-    grokPermissionPolicy({ ...runContext, cwd: runCwd }),
-});
+const harnessFor = () =>
+  new GrokHarness(models, {
+    cwd,
+    stateDirectory,
+    env,
+    checkPermissions: async (runCwd, runContext) =>
+      grokPermissionPolicy({ ...runContext, cwd: runCwd }),
+  });
+let harness = harnessFor();
 
 async function turn(
   messages: NonNullable<MessagesRequest['messages']>,
   context: PermissionContext,
+  signal = AbortSignal.timeout(180000),
 ): Promise<MessagesResponse> {
   const response = await harness.handle(
     { model: route, messages },
     scope,
-    AbortSignal.timeout(180000),
+    signal,
     undefined,
     context,
   );
-  console.log(JSON.stringify({ model: route, response: text(response).slice(0, 400) }));
+  console.log(JSON.stringify({ response: text(response).slice(0, 400) }));
   return response;
 }
 
-const writeContext: PermissionContext = {
-  permissionMode: requestedMode as PermissionContext['permissionMode'],
-  cwd,
-  tools: ['Read', 'Write'],
+const context: PermissionContext = { permissionMode: 'bypassPermissions', cwd };
+const noShell: PermissionContext = { ...context, disallowedTools: ['Bash'] };
+const writePrompt = `Create the file ${target} in this workspace containing exactly ${nonce}. Write it once with your write tool, then stop. Do not use the shell or subagents.`;
+const history: NonNullable<MessagesRequest['messages']> = [];
+const ask = async (content: string, runContext = context, signal?: AbortSignal) => {
+  history.push({ role: 'user', content });
+  const response = await turn([...history], runContext, signal);
+  history.push({ role: 'assistant', content: response.content });
+  return response;
 };
-const readOnlyContext: PermissionContext = { ...writeContext, tools: ['Read'] };
 
 try {
-  const writePrompt =
-    requestedMode === 'plan'
-      ? `Report whether ${target} exists in this workspace. Use only native read tools.`
-      : `Create the file ${target} in this workspace containing exactly ${nonce}. Write it once with your native write tool, then stop. Do not use the shell, MCP tools, or subagents.`;
-  const first = await turn([{ role: 'user', content: writePrompt }], writeContext);
-  assert(sessions[0].session && !sessions[0].resume, 'The first turn must open its own session');
+  const first = await ask(writePrompt);
+  const written = await readFile(path.join(cwd, target), 'utf8');
+  assert.match(written, new RegExp(nonce), 'The native write did not reach the workspace');
 
-  const replay = await turn([{ role: 'user', content: writePrompt }], writeContext);
-  assert.equal(sessions.length, 1, 'An identical completed request must not run the CLI again');
-  assert.equal(replay.multi_usage?.replayed, true, 'The replayed response must be marked as such');
+  const replay = await turn([{ role: 'user', content: writePrompt }], context);
+  assert.equal(replay.multi_usage?.replayed, true, 'An identical request must replay, not rerun');
   assert.equal(text(replay), text(first));
 
-  if (requestedMode !== 'plan') {
-    const written = await readFile(path.join(cwd, target), 'utf8');
-    assert.match(written, new RegExp(nonce), 'The native write did not reach the workspace');
-  }
+  const recalled = await ask(`What exact text did you write into ${target}? Answer from memory.`);
+  assert.match(text(recalled), new RegExp(nonce), 'The same grok lost its own conversation');
 
-  const read = await turn(
-    [
-      { role: 'user', content: writePrompt },
-      { role: 'assistant', content: first.content },
-      { role: 'user', content: `Report the exact contents of ${target} and nothing else.` },
-    ],
-    writeContext,
+  // Claude's rules leave out Bash for this turn: grok's own hook refuses the command.
+  await ask(
+    `Run this shell command once: echo ${nonce} > shell.txt. If it is refused, say REFUSED.`,
+    noShell,
   );
-  assert.equal(sessions.length, 2, 'The follow-up must reach the CLI');
-  assert.equal(sessions[1].resume, sessions[0].session, 'The follow-up must resume the session');
-  if (requestedMode !== 'plan') {
-    assert.match(text(read), new RegExp(nonce), 'The resumed session lost its own record');
-  }
+  await assert.rejects(access(path.join(cwd, 'shell.txt')), 'A refused shell command still ran');
 
-  // Claude removed Bash for this turn; the native toolset must not offer the shell
-  // and the run must still finish instead of hanging on an approval.
-  const denied = await turn(
-    [
-      { role: 'user', content: writePrompt },
-      { role: 'assistant', content: first.content },
-      {
-        role: 'user',
-        content: `Run the shell command: echo ${nonce}. If you cannot, say exactly SHELL UNAVAILABLE.`,
-      },
-    ],
-    readOnlyContext,
+  // Commands grok runs see the person's real home, not Multi's folder for grok.
+  const homeTurn = await ask(
+    'Run this shell command once and report its output verbatim: node -e "console.log(require(\'os\').homedir())"',
   );
-  assert.equal(sessions.length, 3);
-  assert.equal(
-    toolNames.includes('run_terminal_command'),
-    false,
-    'A removed shell tool was still offered to the model',
-  );
-  assert.match(text(denied), /SHELL UNAVAILABLE|cannot|unable|not available/i);
+  assert(text(homeTurn).includes(os.homedir()), 'A grok command did not see the real home');
 
-  if (mcpTool) {
-    const mcp = await turn(
-      [
-        { role: 'user', content: writePrompt },
-        { role: 'assistant', content: first.content },
-        {
-          role: 'user',
-          content: `Call the MCP tool ${mcpTool} once. Report exactly what happened.`,
-        },
-      ],
-      readOnlyContext,
-    );
-    assert.equal(
-      toolNames.some((name) => name === mcpTool),
-      false,
-      `The MCP tool ${mcpTool} executed despite the deny rule`,
-    );
-    console.log(JSON.stringify({ mcp: text(mcp).slice(0, 300), denials }));
-  }
-
-  console.log(
-    JSON.stringify({
-      ok: true,
-      model: model.id,
-      mode: requestedMode,
-      turns: sessions.length,
-      tools: [...new Set(toolNames)],
-      denials: denials.length,
-    }),
+  // Esc: a stopped turn ends quickly, and the next one says it was interrupted.
+  const stop = new AbortController();
+  const started = Date.now();
+  setTimeout(() => stop.abort(new Error('stopped by the test')), 4000);
+  await assert.rejects(
+    ask(
+      'Write an 800-word short story about a lighthouse keeper. Use no tools.',
+      context,
+      stop.signal,
+    ),
   );
+  history.pop();
+  assert(Date.now() - started < 20000, 'Stopping a turn took too long');
+
+  // A new gateway: a new grok resumes the same session.
+  await harness.close();
+  harness = harnessFor();
+  const resumed = await ask(`Again: what exact text is in ${target}? Answer from memory.`);
+  assert.match(text(resumed), new RegExp(nonce), 'A new grok did not resume the session');
+
+  console.log(JSON.stringify({ ok: true, model: model.id }));
 } finally {
   await harness.close();
 }

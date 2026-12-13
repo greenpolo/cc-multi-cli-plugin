@@ -1,101 +1,66 @@
-import { readFile } from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
-import { isRecord } from '../../multi-core/src/kit/util.ts';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { executableInvocation, resolveExecutable } from '../../multi-core/src/kit/util.ts';
+import { grokEnvironment } from './cli.ts';
 
 /**
- * Grok Build exposes no account quota endpoint, so the useful account fact is the
- * login itself: it eventually lapses and a run then fails for a reason that looks
- * nothing like an expiry. `expires_at` is only the access token's own clock — a
- * measured six hours — which the CLI renews silently from its refresh token, so a
- * renewable credential is reported as signed in however old that clock is.
+ * The account's quota as grok itself reports it (`grok usage`, grok 2.0.15):
+ *
+ *   Plan: Pro
+ *   Monthly limit: 1%
+ *   Next reset: December 11, 21:22
+ *
+ * Signed out, it fails and says to run `grok login`. Multi never reads grok's sign-in.
  */
-export interface GrokAuthStatus {
-  signedIn: boolean;
-  renewable?: boolean;
-  expiresAt?: number;
+export function formatGrokUsage(output: string): {
+  summary: string;
+  details: string[];
+  status?: 'ready' | 'unavailable' | 'error';
+} {
+  const field = (name: string) => new RegExp(`^\\s*${name}:\\s*(.+?)\\s*$`, 'im').exec(output)?.[1];
+  const plan = field('Plan');
+  const used = field('Monthly limit');
+  const reset = field('Next reset');
+  if (!plan && !used) {
+    return {
+      summary: 'Signed out',
+      details: ['Run grok login in your own terminal, then start a new session.'],
+      status: 'unavailable',
+    };
+  }
+  return {
+    summary: [
+      plan ? `${plan} plan` : undefined,
+      used ? `${used} of the monthly limit used` : undefined,
+    ]
+      .filter(Boolean)
+      .join(' · '),
+    details: reset ? [`Resets ${reset}.`] : [],
+  };
 }
 
-export interface GrokAuthOptions {
-  platform?: NodeJS.Platform;
-  homedir?: string;
-}
-
-function grokAuthFile(options: GrokAuthOptions = {}): string {
+export async function readGrokUsage(
+  options: { env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform } = {},
+): Promise<string> {
   const platform = options.platform ?? process.platform;
-  const join = platform === 'win32' ? path.win32.join : path.posix.join;
-  return join(options.homedir ?? os.homedir(), '.grok', 'auth.json');
-}
-
-/** Loads native auth to report key/refresh-token presence and access-token expiry only. */
-export async function readGrokAuth(options: GrokAuthOptions = {}): Promise<GrokAuthStatus> {
-  let source: string;
+  const env = grokEnvironment(options.env);
+  const invocation = executableInvocation(
+    resolveExecutable('grok', { platform, env }),
+    ['usage'],
+    platform,
+    env,
+  );
   try {
-    source = await readFile(grokAuthFile(options), 'utf8');
-  } catch {
-    return { signedIn: false };
+    const { stdout } = await promisify(execFile)(invocation.command, invocation.args, {
+      timeout: 15000,
+      maxBuffer: 1024 * 1024,
+      env,
+      ...invocation.options,
+    });
+    return stdout;
+  } catch (error) {
+    // Signed out, grok exits with an error and its advice; that is the answer too.
+    const output = error && typeof error === 'object' && 'stdout' in error ? error.stdout : '';
+    return typeof output === 'string' ? output : '';
   }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(source);
-  } catch {
-    return { signedIn: false };
-  }
-  if (!isRecord(parsed)) {
-    return { signedIn: false };
-  }
-  for (const entry of Object.values(parsed)) {
-    if (!isRecord(entry) || typeof entry.key !== 'string' || !entry.key) {
-      continue;
-    }
-    const expires =
-      typeof entry.expires_at === 'string' ? Date.parse(entry.expires_at) : Number.NaN;
-    return {
-      signedIn: true,
-      renewable: typeof entry.refresh_token === 'string' && entry.refresh_token.length > 0,
-      ...(Number.isFinite(expires) ? { expiresAt: expires } : {}),
-    };
-  }
-  return { signedIn: false };
-}
-
-export function formatGrokQuota(
-  status: GrokAuthStatus,
-  now = Date.now(),
-): { summary: string; details: string[]; status?: 'ready' | 'unavailable' | 'error' } {
-  if (!status.signedIn) {
-    return {
-      summary: 'No Grok account login',
-      details: ['Run grok login in your own terminal, then relaunch.'],
-      status: 'unavailable',
-    };
-  }
-  const details = [
-    'Grok Build bills each run to the subscription; per-run cost appears in session receipts.',
-    'The CLI exposes no account quota; check your SuperGrok or X Premium Plus plan for limits.',
-  ];
-  if (status.renewable) {
-    // The CLI refreshes its own access token, so its clock says nothing about when
-    // a new sign-in will be needed. Claiming an expiry here would be a false alarm.
-    return {
-      summary: 'Signed in',
-      details: [
-        'The CLI renews its own access token and asks for a new sign-in periodically.',
-        ...details,
-      ],
-    };
-  }
-  if (status.expiresAt === undefined) {
-    return { summary: 'Signed in', details };
-  }
-  const hours = Math.floor((status.expiresAt - now) / 3_600_000);
-  if (hours <= 0) {
-    return {
-      summary: 'Login expired',
-      details: ['The browser credential has expired. Run grok login, then relaunch.', ...details],
-      status: 'unavailable',
-    };
-  }
-  const remaining = hours < 48 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
-  return { summary: `Signed in · access valid ${remaining}`, details };
 }

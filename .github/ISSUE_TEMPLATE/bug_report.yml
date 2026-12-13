@@ -17,10 +17,9 @@ body:
       label: Which integration is involved?
       options:
         - OpenAI / Codex login
-        - Cursor SDK
         - OpenCode Zen
         - Antigravity CLI
-        - Grok Build CLI
+        - Grok Build CLI (formerly Cursor)
         - Claude passthrough
         - Gateway / model picker / workers
         - Other

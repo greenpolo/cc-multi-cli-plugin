@@ -32,12 +32,12 @@ into it, and never hard-blocks the CLI's own. Those tools follow Claude's mode:
 | Claude mode | The CLI's own tools |
 | --- | --- |
 | Any other mode | Run, unless a Claude rule denies them. MCP calls are matched against Claude's MCP deny rules (`mcp__server`, `mcp__server__*`, `mcp__server__tool`) where the CLI names the server and tool. |
-| Plan | Left out: only read, search and web lookup run. |
+| Plan | Left out: only read, search and web lookup run. Grok Build instead runs in its own Plan mode, which may write plan or research files. |
 
 An explicit tool list (an agent type's `tools`, or `--tools`) admits only the tools it
 names, `mcp__` entries included. Antigravity matches each MCP call by server and tool;
-Grok's and Cursor's rules are coarse, so any MCP deny rule there turns off all of their
-MCP. Provider workers list no tools of their own, so they inherit the session's whole
+Grok Build's MCP has no per-server rule, so Claude's MCP deny rules do not reach it and
+the run says so in a one-line notice. Provider workers list no tools of their own, so they inherit the session's whole
 toolset, as a Claude subagent does.
 
 ## Settings a native harness cannot enforce
@@ -56,9 +56,8 @@ restricts nothing there and is ignored.
 | --- | --- |
 | OpenAI direct models | Claude Code's own tools run the tool loop, the same set a Claude subagent gets: built-ins, MCP servers, web search and fetch, skills. Claude's rules apply; Plan refuses actions other than reads and web lookups. |
 | Zen direct models | Claude Code runs and authorizes the tools. Plan refuses actions other than reads and web lookups. |
-| Cursor native harness | Cursor receives the prompt-boundary mode and capability restrictions; its own action reviewer stays off. See [docs/cursor.md](cursor.md). |
 | Antigravity native harness | A namespaced global pre-tool hook enforces Claude's denials while the native CLI runs. See [docs/antigravity.md](antigravity.md). |
-| Grok native harness | Each run carries Claude's mode, a bounded native toolset and deny rules that outrank every mode; the announced toolset is checked against the policy. See [docs/grok.md](grok.md). |
+| Grok Build native harness | Plan runs in grok's Plan mode, every other mode as Bypass; grok asks Multi before each tool call, and Multi refuses the tools Claude's rules leave out. See [docs/grok.md](grok.md). |
 | Claude tools | Claude's native permission checks and Anthropic classification apply. |
 
 Claude's `PreToolUse` and `PermissionRequest` hooks govern Claude-executed tools,

@@ -16,7 +16,7 @@ export const digest = (value: unknown) =>
   createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
 /** Waits for `operation`, but never longer than `timeoutMs`; it never rejects on timeout. */
-export async function boundedWait(operation: Promise<unknown>, timeoutMs = abortGraceMs) {
+async function boundedWait(operation: Promise<unknown>, timeoutMs = abortGraceMs) {
   let timer: NodeJS.Timeout | undefined;
   try {
     await Promise.race([

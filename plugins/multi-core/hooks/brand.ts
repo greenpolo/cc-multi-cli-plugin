@@ -5,7 +5,7 @@ import { providerLabel, workerProvider } from './provider.ts';
 
 type Brand = { key: string; name: string };
 
-/** The brand of a provider key (`cursor`), else undefined. */
+/** The brand of a provider key (`grok`), else undefined. */
 function brandOf(provider: unknown): Brand | undefined {
   const name = typeof provider === 'string' ? providerLabel(provider) : undefined;
   return typeof provider === 'string' && name ? { key: provider, name } : undefined;
@@ -13,7 +13,7 @@ function brandOf(provider: unknown): Brand | undefined {
 
 /**
  * The brand of a worker type Multi registered before agent types became Claude Code's
- * alone (`Cursor`, `multi-cursor`), which a resumed transcript still names; else undefined.
+ * alone (`Grok`, `multi-grok`), which a resumed transcript still names; else undefined.
  */
 export function brandOfType(subagentType: unknown): Brand | undefined {
   return brandOf(workerProvider(subagentType));
@@ -21,7 +21,7 @@ export function brandOfType(subagentType: unknown): Brand | undefined {
 
 type WorkerModel = { brand: Brand; model: string };
 
-/** The brand and model id of a Multi model (`multi/cursor/composer-2.5`), else undefined. */
+/** The brand and model id of a Multi model (`multi/grok/composer-2.5`), else undefined. */
 export function workerModel(model: unknown): WorkerModel | undefined {
   if (typeof model !== 'string') {
     return undefined;

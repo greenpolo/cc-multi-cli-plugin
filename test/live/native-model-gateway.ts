@@ -4,7 +4,6 @@ import { randomBytes } from 'node:crypto';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { cursorModelOptions } from '../../plugins/multi-cursor/src/models.ts';
 import { MODELS } from '../../plugins/multi-openai/src/models.ts';
 import { removeTemporary } from '../temporary.ts';
 import { isolatedEnvironment } from './environment.ts';
@@ -28,27 +27,12 @@ interface TraceEvent {
   effort?: string;
 }
 
-// `<provider> <model>`: OpenAI with an OpenAI model, or Cursor with a Cursor id. The worker is
-// Claude Code's general-purpose agent type on that model.
-const worker = process.argv[2] ?? 'OpenAI';
-const workerModel = process.argv[3] ?? (worker === 'Cursor' ? 'composer-2.5' : 'gpt-6.2-astra');
-const parent = process.argv[4] ?? 'sonnet';
-const cursor =
-  worker === 'Cursor'
-    ? cursorModelOptions(await (await import('@cursor/sdk')).Cursor.models.list()).find(
-        (option) => option.model === `multi/cursor/${encodeURIComponent(workerModel)}`,
-      )
-    : undefined;
-assert(
-  cursor || (worker === 'OpenAI' && Object.values(MODELS).includes(workerModel)),
-  'Pass OpenAI or Cursor and one of its models (--cursor-models lists Cursor ids)',
-);
-if (cursor) {
-  assert.equal(
-    cursor.selection.params?.find((parameter) => parameter.id === 'fast')?.value,
-    'false',
-  );
-}
+// `<model> [parent]`: an OpenAI model. The worker is Claude Code's general-purpose agent type
+// on that model.
+const worker = 'OpenAI';
+const workerModel = process.argv[2] ?? 'gpt-6.2-astra';
+const parent = process.argv[3] ?? 'sonnet';
+assert(Object.values(MODELS).includes(workerModel), 'Pass one of the OpenAI models');
 const cwd = await mkdtemp(path.join(os.tmpdir(), 'native-live-smoke-'));
 const nonce = randomBytes(6).toString('hex');
 await writeFile(path.join(cwd, 'fixture.txt'), `alpha ${nonce}\n`);
@@ -63,9 +47,10 @@ try {
       'low',
       '--system-prompt',
       'You coordinate a small native subagent integration test. Use the requested worker and report its result.',
-      ...(cursor
-        ? ['--permission-mode', 'auto', '--allowedTools', 'Agent']
-        : ['--tools', 'Agent,Read,Edit', '--allowedTools', 'Agent,Read,Edit']),
+      '--tools',
+      'Agent,Read,Edit',
+      '--allowedTools',
+      'Agent,Read,Edit',
       '--strict-mcp-config',
       '--setting-sources',
       '',
@@ -145,28 +130,21 @@ try {
     ),
   );
   // A worker runs at the effort Claude Code sends for it (the Agent call's, else the session's).
-  const model = cursor ? cursor.model : workerModel;
-  const routeModel = cursor ? model : `multi/openai/${model}`;
+  const model = workerModel;
+  const routeModel = `multi/openai/${model}`;
   assert(diagnostics.includes(`"model":"${routeModel}"`));
   const requests: TraceEvent[] = diagnostics
     .split('\n')
     .filter((line) => line.startsWith('[native] '))
     .map((line) => JSON.parse(line.slice('[native] '.length)))
-    .filter((event: TraceEvent) => event.route === (cursor ? 'cursor' : 'openai-request'));
-  assert(requests.length >= (cursor ? 2 : 3), 'Expected external dispatch and completion');
+    .filter((event: TraceEvent) => event.route === 'openai-request');
+  assert(requests.length >= 3, 'Expected external dispatch and completion');
   assert(
     requests.every((request) => request.model === model),
     'Wrong upstream model',
   );
-  if (cursor) {
-    assert(
-      diagnostics.includes('"tools":[]'),
-      'Cursor actions must not be emitted as Claude tools',
-    );
-  } else {
-    assert(diagnostics.includes('"tools":["Read"]'));
-    assert(diagnostics.includes('"tools":["Edit"]'));
-  }
+  assert(diagnostics.includes('"tools":["Read"]'));
+  assert(diagnostics.includes('"tools":["Edit"]'));
   console.log(
     `PASS: real ${parent} parent + general-purpose on ${worker} (${model}) + native Read/Edit + completion.`,
   );

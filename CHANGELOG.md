@@ -13,7 +13,42 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
   timer fires); `/btw` is answered from the conversation without joining it; and Claude
   Code's skills are listed with their files, which Gemini reads where they are.
 - **Claude Code commands that do nothing on a Multi model say so.** `/fast` and `/advisor`
-  on any Multi model, and `/output-style` on Gemini, Cursor or Grok, show a one-line notice.
+  on any Multi model, and `/output-style` on Gemini or Grok Build, show a one-line notice.
+
+- **Cursor is now Grok Build.** Cursor renamed itself Grok Build on 2026-11-30 and ships
+  one `grok` CLI for Grok, Composer and the rest of the plan's models. The `multi-cursor`
+  plugin and the Cursor SDK are gone; `multi-grok` covers both, signed in with
+  `grok login`. A `multi/cursor/...` model now says to pick a Grok Build model in
+  `/model`. Multi no longer reads Cursor's login to call its private usage API: `/quota`
+  shows what `grok usage` prints.
+
+- **One grok per conversation.** Multi keeps a `grok agent stdio` open per conversation
+  and talks to it over ACP, grok's own editor protocol, instead of starting grok for
+  every turn. Follow-ups reach a warm grok, model, effort and Plan changes apply without
+  a restart, Esc cancels the turn inside grok, and an idle grok closes after ten minutes
+  and resumes later. Plan runs in grok's own Plan mode; other modes run as Bypass, and
+  grok asks Multi before each tool call so tools Claude's rules leave out are refused.
+
+- **grok no longer loads Claude Code's plugins.** grok reads `~/.claude` by default, which
+  pulled Claude Code's plugins, hooks and `CLAUDE.md` into every Grok run, Multi's own
+  hooks included. grok now runs with a home folder of Multi's own; your grok login,
+  settings and sessions, your Cursor rules and MCP servers, and the home folder shell
+  commands see stay as they were.
+
+- **A Grok main agent can run Claude subagents.** Claude Code's agent types appear to
+  grok as its own subagents (`claude-<type>`). When grok starts one, Multi runs the real
+  Claude Code subagent with grok's prompt and hands its answer back to grok, through
+  grok's own hooks; no Grok Build traffic is read or rewritten.
+
+- **Grok Build plans in Claude's plan menu.** In Plan, grok's plan shows in Claude Code's
+  own approval menu (and Claude's plan file) instead of grok's; approving builds it,
+  feedback goes back to grok. grok's copy no longer lands in your `~/.cursor/plans`.
+  A `/compact` you type also runs grok's own `/compact`, and a custom agent type's body
+  becomes grok's system prompt.
+
+- **Grok Build models come from grok.** The picker shows Auto, `grok-4.7` and
+  `composer-2.5` by default (`MULTI_GROK_MODELS` changes them), and `/effort` uses the
+  efforts each model offers.
 
 ## 0.5.0 — 2026-12-07
 

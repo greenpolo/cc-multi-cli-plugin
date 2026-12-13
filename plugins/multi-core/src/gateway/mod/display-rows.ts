@@ -13,7 +13,7 @@ import { isRecord } from '../util/record.ts';
 /**
  * Native harness actions drawn as Claude Code tool rows.
  *
- * Cursor, Antigravity and Grok run their own tools. A row inside a Claude Code
+ * Antigravity and Grok run their own tools. A row inside a Claude Code
  * session exists only for a tool_use block in that session's transcript, so the
  * gateway writes one per finished native action into the harness's own reply,
  * named after the harness's real tool (`mcp__multi-core__run_command`). Its input
@@ -68,9 +68,9 @@ export const followUpFallback = 'Native run finished.';
 
 /**
  * Row fields a harness derives from an action's result rather than its
- * parameters: Cursor's `edit` takes only a path and reports its change as a
- * unified diff, so its row's `old_string`/`new_string` come from the result, and
- * a diff from `/dev/null` is a file creation, drawn as `kind: "Write"`.
+ * parameters: an edit reported only as a unified diff gives its row's
+ * `old_string`/`new_string` from the result, and a diff from `/dev/null` is a file
+ * creation, drawn as `kind: "Write"`.
  */
 export type DerivedMirror = { kind?: MirroredKind; fields: Record<string, string> };
 
@@ -274,8 +274,9 @@ const write: Mirror = {
 };
 
 /**
- * Native tools of Cursor (`CURSOR_TOOLS`), Antigravity (`ANTIGRAVITY_TOOLS`) and
- * Grok (its announced toolset) by the Claude Code built-in each one's row draws as.
+ * Native tools of Antigravity (`ANTIGRAVITY_TOOLS`) and Grok (`GROK_TOOLS`), plus the
+ * former Cursor provider's (so its saved rows still draw), by the Claude Code built-in
+ * each one's row draws as.
  */
 const mirrors: Readonly<Record<string, Mirror>> = {
   view_file: read,

@@ -20,10 +20,9 @@
   your own `ANTHROPIC_BASE_URL`, or `MULTI_GATEWAY_TRANSPORT=base-url`, the gateway is the base
   URL and Claude Code turns Remote Control off.
 - OpenAI: the official Codex CLI (`codex`) and a ChatGPT login.
-- Cursor: the official Cursor SDK login. No separate Cursor CLI is required.
 - OpenCode Zen: a Zen API key in OpenCode's auth store or `OPENCODE_API_KEY`.
 - Antigravity: the official `agy` CLI and its native login.
-- Grok: the official Grok Build CLI (`grok`) and its account login.
+- Grok Build (formerly Cursor): the official `grok` CLI and its own login (`grok login`).
 
 ## Install
 
@@ -32,7 +31,6 @@ In Claude Code, add the marketplace and install the providers you want:
 ```text
 /plugin marketplace add greenpolo/cc-multi-cli-plugin
 /plugin install multi-openai@cc-multi-cli-plugin
-/plugin install multi-cursor@cc-multi-cli-plugin
 /plugin install multi-zen@cc-multi-cli-plugin
 /plugin install multi-antigravity@cc-multi-cli-plugin
 /plugin install multi-grok@cc-multi-cli-plugin
@@ -75,10 +73,10 @@ the environment overrides it for one session.
 /multi-core:setup --models multi/openai/gpt-6.2-astra,multi/zen/kimi-k3
 ```
 
-By default the picker shows all six OpenAI models, three Cursor rows, five Zen
-models, and the models `agy` and `grok` advertise. To add one model to that, run
-`/multi-core:setup --models +multi/zen/glm-5.2`; `/multi-core:login --cursor-models`
-(or `--zen-models`, `--antigravity-models`, `--grok-models`) prints the IDs.
+By default the picker shows all six OpenAI models, five Zen models, the models
+`agy` advertises, and three Grok Build rows. To add one model to that, run
+`/multi-core:setup --models +multi/zen/glm-5.2`; `/multi-core:login --grok-models`
+(or `--zen-models`, `--antigravity-models`) prints the IDs.
 
 Any agent type, built-in or your own, runs on one of these models when the Agent tool's
 `model` parameter names it, as a short id (`kimi-k3`) or the full `multi/zen/kimi-k3`
@@ -91,10 +89,9 @@ selectable.
 | Provider | Command | Account or credential |
 | --- | --- | --- |
 | OpenAI | `/multi-core:login openai` | Codex's official ChatGPT login |
-| Cursor | `/multi-core:login cursor` | Official Cursor SDK browser login |
 | OpenCode Zen | `opencode auth login` (choose OpenCode Zen) | A Zen API key in OpenCode's store, or `OPENCODE_API_KEY` |
 | Antigravity | `agy`'s own sign-in | The official `agy` login |
-| Grok | `grok login` | The official Grok Build account login |
+| Grok Build | `grok login` | The official Grok Build (formerly Cursor) login |
 
 Every login belongs to the provider; Multi reads it and finds `codex`, `agy` and `grok` on
 your `PATH`. Run Zen's and Grok's sign-in in your own terminal. A session names each

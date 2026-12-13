@@ -12,8 +12,8 @@ import { atomicJson, type ContentBlockCheck, readJson, validPersistedResponse } 
 export type HarnessEvent = [ContentEventName, ContentEventBody];
 
 /**
- * One in-flight native turn. `meta` carries provider-owned run facts (Cursor's
- * `mayHaveRun`/`committed`/row observer); the registry itself never reads it.
+ * One in-flight native turn. `meta` carries provider-owned run facts; the registry
+ * itself never reads it.
  */
 export type HarnessExchange<M extends object = Record<string, unknown>> = {
   result: Promise<MessagesResponse>;
