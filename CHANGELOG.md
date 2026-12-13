@@ -13,6 +13,15 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
   EnterPlanMode's description literally once it is loaded; the other lines come from
   the Codex CLI's own prompt.
 
+- **Gemini's own question box, timers, `/btw` and skills work as Claude's do.** With an
+  Antigravity model as the main agent, agy's `ask_question` shows in Claude's own question
+  box (interactive sessions) and Gemini gets your answer; agy's `schedule` becomes Claude
+  Code's own wake-up or cron job (so `/loop` works and the turn no longer hangs until the
+  timer fires); `/btw` is answered from the conversation without joining it; and Claude
+  Code's skills are listed with their files, which Gemini reads where they are.
+- **Claude Code commands that do nothing on a Multi model say so.** `/fast` and `/advisor`
+  on any Multi model, and `/output-style` on Gemini or Grok Build, show a one-line notice.
+
 - **Cursor is now Grok Build.** Cursor renamed itself Grok Build on 2026-11-30 and ships
   one `grok` CLI for Grok, Composer and the rest of the plan's models. The `multi-cursor`
   plugin and the Cursor SDK are gone; `multi-grok` covers both, signed in with

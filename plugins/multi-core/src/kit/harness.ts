@@ -25,6 +25,7 @@ export { compactInstructions, prepareNativePrompt } from '../gateway/harness/pro
 export type { HarnessUsageFields } from '../gateway/harness/response.ts';
 export { HarnessModelCalls, HarnessResponse } from '../gateway/harness/response.ts';
 export type { HarnessSession, HarnessSessionBase } from '../gateway/harness/session.ts';
+export { withClaudeSkillFiles } from '../gateway/harness/skills.ts';
 export type {
   DoorAccess,
   DoorKey,
