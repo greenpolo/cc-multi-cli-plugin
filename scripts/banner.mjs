@@ -5,7 +5,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 const providers = [
   { name: 'Antigravity', icon: 'antigravity' },
   { name: 'OpenCode Zen', icon: 'opencode' },
-  { name: 'OpenAI Codex', icon: 'openai' },
+  { name: 'OpenAI', icon: 'openai' },
   { name: 'Grok Build', icon: 'grok' },
 ];
 

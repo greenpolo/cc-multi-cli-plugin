@@ -14,7 +14,7 @@ const CLAUDE_ALIASES = new Set(['sonnet', 'opus', 'haiku', 'fable', 'inherit']);
 const EFFORT_SUFFIX = /^(.+)-(low|medium|high|xhigh|max)$/;
 
 interface WorkerModel {
-  /** The id the Agent tool's `model` names: `composer-2.5`, `gemini-3.8-flash`. */
+  /** The id the Agent tool's `model` names: `composer-2.5`, `gemini-4-neon`. */
   id: string;
   /** The full model the worker runs on, as its picker row spells it. */
   model: string;
@@ -149,8 +149,8 @@ export function isClaudeAlias(model: string): boolean {
 }
 
 /**
- * The provider model an Agent call names: `gemini-3.8-flash` or
- * `multi/antigravity/gemini-3.8-flash` runs the agent on the provider that owns it.
+ * The provider model an Agent call names: `gemini-4-neon` or
+ * `multi/antigravity/gemini-4-neon` runs the agent on the provider that owns it.
  * Anything else fails with every provider's models named.
  */
 export function resolveProviderModel(catalog: WorkerCatalog, requested: string): ResolvedWorker {
