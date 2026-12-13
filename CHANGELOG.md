@@ -4,7 +4,9 @@ Entries record changes when they were made, including superseded decisions.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 [README.md](README.md) for current capabilities.
 
-## Unreleased
+## 0.6.0 — 2026-12-13
+
+Cursor becomes Grok Build with one grok per conversation; Gemini's questions, timers, /btw and skills work as Claude's; GPT-6.3 Astra
 
 - **GPT follows Claude Code's workflow more like Claude does.** Multi's short OpenAI note
   now tells GPT to enter Plan mode only when asked, to finish work it is allowed to do
