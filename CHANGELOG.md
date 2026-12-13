@@ -6,6 +6,13 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 
 ## Unreleased
 
+- **GPT follows Claude Code's workflow more like Claude does.** Multi's short OpenAI note
+  now tells GPT to enter Plan mode only when asked, to finish work it is allowed to do
+  instead of ending on an offer, to answer questions and chat without starting work,
+  and to say what it did not run or verify. A lab test on GPT-6 Luna showed GPT reads
+  EnterPlanMode's description literally once it is loaded; the other lines come from
+  the Codex CLI's own prompt.
+
 - **GPT-6.3 Astra replaces GPT-6.2 Astra.** `/model` and workers offer `gpt-6.3-astra`, the
   Astra model Codex now recommends. A session still set to `multi/openai/gpt-6.2-astra`
   reports an unknown model; pick GPT-6.3 Astra in `/model`.
