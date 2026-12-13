@@ -4,6 +4,13 @@ Entries record changes when they were made, including superseded decisions.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 [README.md](README.md) for current capabilities.
 
+## Unreleased
+
+- **GPT finishes the task and leaves questions alone.** Multi's note for an OpenAI
+  model now tells it to take an in-scope next step instead of ending on an offer to
+  do it, and to answer a question or a chat message without starting work. Codex's
+  own prompt carries the same guidance; inside Claude Code GPT did not get it.
+
 ## 0.5.0 — 2026-12-07
 
 Multi runs from plain claude; Gemini as main agent with native plan, compaction, streaming and Claude subagents

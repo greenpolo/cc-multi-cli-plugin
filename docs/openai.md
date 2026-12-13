@@ -32,7 +32,9 @@ aborts the OpenAI request and worker activity.
 OpenAI requests append a short Claude Code compatibility note from
 `plugins/multi-openai/src/instructions.md`. It identifies the host's tools,
 permission and compaction boundaries without adding personal preferences or
-planning, delegation, or writing-style defaults. Claude's existing instructions
+planning, delegation, or writing-style defaults. It also asks GPT to finish the
+task instead of ending on an offer to do the next step, and to answer a question
+or a chat message without starting work. Claude's existing instructions
 stay intact. The note applies to OpenAI inference and token counting, not other
 providers.
 
