@@ -105,20 +105,37 @@ function pickerProfile(adjustableEffort: boolean, contextWindow: number | undefi
   return adjustableEffort ? 'claude-sonnet-4-6' : 'claude-haiku-4-5';
 }
 
+/**
+ * A row's window, unless `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is set: Claude Code lets that
+ * variable outrank every `modelSettings` window and caps it only at the profile's window, so
+ * on a 1M profile it could grow a conversation past what the provider accepts. The row then
+ * keeps a 200K profile, which caps the variable at 200K.
+ */
+function knownWindow(contextWindow: number | undefined, env: NodeJS.ProcessEnv) {
+  return env.CLAUDE_CODE_AUTO_COMPACT_WINDOW?.trim() ? undefined : contextWindow;
+}
+
 /** Every connected provider's `/model` rows, in provider order. */
-export function pickerSettings(providers: ConnectedProviders, fullCatalog = false): LaunchSettings {
+export function pickerSettings(
+  providers: ConnectedProviders,
+  fullCatalog = false,
+  env: NodeJS.ProcessEnv = process.env,
+): LaunchSettings {
   return {
     modelPicker: {
       options: Object.values(providers).flatMap((provider) =>
         provider
           .rows(fullCatalog)
-          .map(({ model, label, description, adjustableEffort, contextWindow }) => ({
-            model,
-            label,
-            description,
-            behavesAs: pickerProfile(adjustableEffort, contextWindow),
-            ...(contextWindow === undefined ? {} : { contextWindow }),
-          })),
+          .map(({ model, label, description, adjustableEffort, contextWindow }) => {
+            const window = knownWindow(contextWindow, env);
+            return {
+              model,
+              label,
+              description,
+              behavesAs: pickerProfile(adjustableEffort, window),
+              ...(window === undefined ? {} : { contextWindow: window }),
+            };
+          }),
       ),
     },
   };

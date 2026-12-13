@@ -13,6 +13,9 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
   `modelSettings` auto-compact window, so Claude Code compacts about 33K below it: near
   239K on Astra, where Codex compacts at 245K. A window you set yourself with
   `/autocompact` on a GPT model is kept, and uninstall takes back only Multi's own.
+  When `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is set, it outranks those windows, so GPT rows
+  stay at 200K as before rather than let that value grow a conversation past what
+  OpenAI accepts.
 
 ## 0.6.0 — 2026-12-13
 
