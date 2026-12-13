@@ -6,6 +6,13 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 
 ## Unreleased
 
+- **GPT-6.3 Astra replaces GPT-6.2 Astra.** `/model` and workers offer `gpt-6.3-astra`, the
+  Astra model Codex now recommends. A session still set to `multi/openai/gpt-6.2-astra`
+  reports an unknown model; pick GPT-6.3 Astra in `/model`.
+- **Grok Build's `/model` rows follow your account.** The default rows are Auto and the
+  newest Grok and Composer your account lists, so Grok 4.8 shows once grok offers it,
+  without a Multi update.
+
 - **Gemini's own question box, timers, `/btw` and skills work as Claude's do.** With an
   Antigravity model as the main agent, agy's `ask_question` shows in Claude's own question
   box (interactive sessions) and Gemini gets your answer; agy's `schedule` becomes Claude

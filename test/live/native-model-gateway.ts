@@ -30,7 +30,7 @@ interface TraceEvent {
 // `<model> [parent]`: an OpenAI model. The worker is Claude Code's general-purpose agent type
 // on that model.
 const worker = 'OpenAI';
-const workerModel = process.argv[2] ?? 'gpt-6.2-astra';
+const workerModel = process.argv[2] ?? 'gpt-6.3-astra';
 const parent = process.argv[3] ?? 'sonnet';
 assert(Object.values(MODELS).includes(workerModel), 'Pass one of the OpenAI models');
 const cwd = await mkdtemp(path.join(os.tmpdir(), 'native-live-smoke-'));
