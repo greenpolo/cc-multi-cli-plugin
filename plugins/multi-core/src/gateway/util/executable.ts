@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export interface ExecutableOptions {
   platform?: NodeJS.Platform;
@@ -194,4 +195,22 @@ function quoteWindows(value: string): string {
     return value;
   }
   return `"${value.replaceAll(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`;
+}
+
+/**
+ * A shell command line that runs `file` with this Node, quoted for the platform's shell,
+ * for a CLI's hook configuration.
+ */
+export function hookCommand(file: URL, platform: NodeJS.Platform = process.platform): string {
+  return [process.execPath, fileURLToPath(file)]
+    .map((value) => {
+      if (platform !== 'win32') {
+        return `'${value.replaceAll("'", "'\\''")}'`;
+      }
+      if (/["%\r\n!]/.test(value)) {
+        throw new Error('Unsupported characters in hook path');
+      }
+      return `"${value}"`;
+    })
+    .join(' ');
 }

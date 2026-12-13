@@ -29,11 +29,13 @@ import { settleOrAbort } from '../../multi-core/src/kit/util.ts';
 import { type GrokAgent, GrokAgents } from './acp.ts';
 import type { GrokResult, GrokRunResult, GrokStreamEvent } from './cli.ts';
 import { grokFailureAdvice } from './errors.ts';
+import { grokAgentsDirectory } from './home.ts';
 import type { GrokModel } from './models.ts';
 import { selectGrokModel } from './models.ts';
 import { type GrokPolicy, grokCompactionPolicy, grokToolCheck } from './permissions.ts';
 import { observeGrokEvent } from './progress.ts';
 import { grokHistoryHash, prepareGrokRequest } from './request.ts';
+import { ensureClaudeAgents } from './subagents.ts';
 
 export type CheckGrokPermissions = (cwd: string, context: PermissionContext) => Promise<GrokPolicy>;
 
@@ -55,6 +57,7 @@ export class GrokHarness extends CliHarness<GrokSaved, GrokSelection> {
   private readonly models: readonly GrokModel[];
   private readonly agents: GrokAgents;
   private readonly checkPermissions: CheckGrokPermissions;
+  private readonly env: () => Promise<NodeJS.ProcessEnv>;
 
   constructor(
     models: readonly GrokModel[],
@@ -85,6 +88,7 @@ export class GrokHarness extends CliHarness<GrokSaved, GrokSelection> {
     });
     this.models = models;
     this.agents = new GrokAgents({ platform, env });
+    this.env = env;
     this.checkPermissions = checkPermissions ?? missingPermissions;
   }
 
@@ -166,9 +170,11 @@ export class GrokHarness extends CliHarness<GrokSaved, GrokSelection> {
         emit,
       );
       signal.throwIfAborted();
+      const claude = await this.claudeSubagents(turn, policy);
       agent = await this.agents.acquire(
         turn.identity,
         {
+          agents: claude?.digest,
           cwd,
           model: selection.model.id,
           session: session.saved.sessionId,
@@ -201,6 +207,7 @@ export class GrokHarness extends CliHarness<GrokSaved, GrokSelection> {
           check: grokToolCheck(policy),
           signal,
           onEvent: (event) => eventText(event, response, actions),
+          claude,
         }),
         signal,
         'Grok native run',
@@ -237,6 +244,24 @@ export class GrokHarness extends CliHarness<GrokSaved, GrokSelection> {
         this.agents.release(agent, { failed });
       }
     }
+  }
+
+  /**
+   * Claude Code's agent types as grok's own subagents (`subagents.ts`), when Claude Code
+   * offers this turn its Agent tool. Plan and compaction turns start no subagents of Claude's.
+   */
+  private async claudeSubagents(turn: CliTurn<GrokSelection>, policy: GrokPolicy) {
+    const call = turn.tools?.call;
+    const types = turn.tools?.agentTypes ?? [];
+    if (!(call && types.length) || policy.mode === 'plan' || turn.context.compaction) {
+      return undefined;
+    }
+    const directory = grokAgentsDirectory(await this.env());
+    if (!directory) {
+      return undefined;
+    }
+    const { names, digest } = await ensureClaudeAgents(types, directory);
+    return { call, types: names, digest, mailbox: turn.mailbox };
   }
 
   private async settle(run: {

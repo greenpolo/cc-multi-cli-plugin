@@ -26,6 +26,11 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
   settings and sessions, your Cursor rules and MCP servers, and the home folder shell
   commands see stay as they were.
 
+- **A Grok main agent can run Claude subagents.** Claude Code's agent types appear to
+  grok as its own subagents (`claude-<type>`). When grok starts one, Multi runs the real
+  Claude Code subagent with grok's prompt and hands its answer back to grok, through
+  grok's own hooks; no Grok Build traffic is read or rewritten.
+
 - **Grok Build plans in Claude's plan menu.** In Plan, grok's plan shows in Claude Code's
   own approval menu (and Claude's plan file) instead of grok's; approving builds it,
   feedback goes back to grok. grok's copy no longer lands in your `~/.cursor/plans`.

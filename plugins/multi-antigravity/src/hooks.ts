@@ -1,8 +1,7 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { atomicWriteFile, lockStateFile } from '../../multi-core/src/kit/util.ts';
+import { atomicWriteFile, hookCommand, lockStateFile } from '../../multi-core/src/kit/util.ts';
 
 const namespace = 'multi-cli-antigravity';
 /** Long enough for a concurrent launch's read and atomic rewrite of the hook file. */
@@ -147,18 +146,4 @@ export async function ensureAntigravityHooks(
   if (JSON.stringify(hooks[namespace]) !== JSON.stringify(antigravityHookDefinition(platform))) {
     await installAntigravityHook(globalFile, options);
   }
-}
-
-export function hookCommand(file: URL, platform: NodeJS.Platform = process.platform): string {
-  return [process.execPath, fileURLToPath(file)]
-    .map((value) => {
-      if (platform !== 'win32') {
-        return `'${value.replaceAll("'", "'\\''")}'`;
-      }
-      if (/["%\r\n!]/.test(value)) {
-        throw new Error('Unsupported characters in hook path');
-      }
-      return `"${value}"`;
-    })
-    .join(' ');
 }
