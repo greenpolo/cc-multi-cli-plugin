@@ -59,6 +59,7 @@ const tools: OfferedTools = {
     return { text: `The codeword is ${codeword}.`, isError: false };
   },
   agentTypes: [{ name: 'Explore', description: 'Fast read-only search agent' }],
+  offers: (name) => name === 'Agent',
 };
 
 function text(response: MessagesResponse): string {

@@ -5,14 +5,24 @@ import type { MessagesRequest } from '../server/messages.ts';
 import { isRecord } from '../util/record.ts';
 
 /**
- * Claude Code tools a native harness calls for its CLI, so that a CLI's own subagent tools
- * can stand for Claude Code subagents: start one in the background, message it, stop it.
- * A call is not run by the gateway: it becomes a real tool use in the run's reply, Claude
- * Code runs it as its own (its row, its permissions, its transcript), and the answer
- * returns to the harness. SendMessage and TaskStop come with Agent: Claude Code may defer
- * them (no schema in the request) yet runs them all the same.
+ * Claude Code tools a native harness calls for its CLI, each standing for one of the CLI's
+ * own tools: its subagent tools (start one in the background, message it, stop it), its
+ * question box (AskUserQuestion), and its timers (ScheduleWakeup, CronCreate). A call is
+ * not run by the gateway: it becomes a real tool use in the run's reply, Claude Code runs
+ * it as its own (its row, its permissions, its transcript, its UI), and the answer returns
+ * to the harness. SendMessage and TaskStop come with Agent: Claude Code may defer them (no
+ * schema in the request) yet runs them all the same. The others are called only where
+ * Claude Code offers them (`OfferedTools.offers`): AskUserQuestion only in an interactive
+ * session.
  */
-export const HARNESS_TOOLS: readonly string[] = ['Agent', 'SendMessage', 'TaskStop'];
+export const HARNESS_TOOLS: readonly string[] = [
+  'Agent',
+  'SendMessage',
+  'TaskStop',
+  'AskUserQuestion',
+  'ScheduleWakeup',
+  'CronCreate',
+];
 
 /** What Claude Code answered a call with. */
 export type ToolAnswer = { text: string; isError: boolean };
@@ -29,7 +39,40 @@ export type OfferedTools = {
   call: (name: string, input: Record<string, unknown>) => Promise<ToolAnswer>;
   /** The agent types the Agent tool offers. */
   agentTypes: readonly AgentType[];
+  /** Whether Claude Code offers this tool to the run's request, in full or deferred. */
+  offers: (name: string) => boolean;
 };
+
+const DEFERRED_TOOLS = /deferred tools are now available/i;
+
+/**
+ * The tools Claude Code offers a request: those it declares, and those its deferred-tools
+ * reminder lists one name per line (run all the same when called by name).
+ */
+export function offeredToolNames(body: MessagesRequest): Set<string> {
+  const names = new Set<string>();
+  for (const tool of body.tools ?? []) {
+    if (isRecord(tool) && typeof tool.name === 'string') {
+      names.add(tool.name);
+    }
+  }
+  for (const reminder of deferredReminders(body)) {
+    for (const line of reminder.split(/\r?\n/)) {
+      if (/^[A-Z][A-Za-z0-9_]*$/.test(line.trim())) {
+        names.add(line.trim());
+      }
+    }
+  }
+  return names;
+}
+
+function deferredReminders(body: MessagesRequest): string[] {
+  return (body.messages ?? [])
+    .filter((message) => message.role === 'user' || message.role === 'system')
+    .flatMap((message) => textsOf(message.content))
+    .flatMap((text) => text.match(/<system-reminder>[\s\S]*?<\/system-reminder>/g) ?? [])
+    .filter((reminder) => DEFERRED_TOOLS.test(reminder));
+}
 
 const AGENT_LINE = /^- ([A-Za-z0-9][\w:.-]*): (.+)$/;
 const AGENT_LIST = 'Available agent types for the Agent tool:';
