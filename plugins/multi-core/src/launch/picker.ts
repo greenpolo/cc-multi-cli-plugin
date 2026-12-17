@@ -10,6 +10,8 @@ interface ModelOption {
   model: string;
   label: string;
   description: string;
+  /** Not a picker field: written as the row's `modelSettings` auto-compact window. */
+  contextWindow?: number;
 }
 
 export interface LaunchSettings {
@@ -91,24 +93,49 @@ async function readSettings(value: string) {
   return extra;
 }
 
-/** Client compatibility only, not provider equivalence. Both profiles default to 200K
- * in Claude 2.1.267; newer xhigh profiles imply native 1M and are deliberately not used.
+/** Client compatibility only, not provider equivalence. Both 200K profiles cap any window
+ * at 200K. A row with a larger known window takes a native 1M profile, and its
+ * `modelSettings` auto-compact window (install/installation.ts) brings Claude Code's window
+ * down to the provider's own; Claude Code caps an auto-compact window at the profile's.
  * Provider validation remains authoritative for every requested effort value. */
-function pickerProfile(adjustableEffort: boolean): string {
+function pickerProfile(adjustableEffort: boolean, contextWindow: number | undefined): string {
+  if (contextWindow !== undefined && contextWindow > 200_000) {
+    return 'claude-sonnet-5';
+  }
   return adjustableEffort ? 'claude-sonnet-4-6' : 'claude-haiku-4-5';
 }
 
+/**
+ * A row's window, unless `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is set: Claude Code lets that
+ * variable outrank every `modelSettings` window and caps it only at the profile's window, so
+ * on a 1M profile it could grow a conversation past what the provider accepts. The row then
+ * keeps a 200K profile, which caps the variable at 200K.
+ */
+function knownWindow(contextWindow: number | undefined, env: NodeJS.ProcessEnv) {
+  return env.CLAUDE_CODE_AUTO_COMPACT_WINDOW?.trim() ? undefined : contextWindow;
+}
+
 /** Every connected provider's `/model` rows, in provider order. */
-export function pickerSettings(providers: ConnectedProviders, fullCatalog = false): LaunchSettings {
+export function pickerSettings(
+  providers: ConnectedProviders,
+  fullCatalog = false,
+  env: NodeJS.ProcessEnv = process.env,
+): LaunchSettings {
   return {
     modelPicker: {
       options: Object.values(providers).flatMap((provider) =>
-        provider.rows(fullCatalog).map(({ model, label, description, adjustableEffort }) => ({
-          model,
-          label,
-          description,
-          behavesAs: pickerProfile(adjustableEffort),
-        })),
+        provider
+          .rows(fullCatalog)
+          .map(({ model, label, description, adjustableEffort, contextWindow }) => {
+            const window = knownWindow(contextWindow, env);
+            return {
+              model,
+              label,
+              description,
+              behavesAs: pickerProfile(adjustableEffort, window),
+              ...(window === undefined ? {} : { contextWindow: window }),
+            };
+          }),
       ),
     },
   };

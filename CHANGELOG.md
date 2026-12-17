@@ -4,6 +4,21 @@ Entries record changes when they were made, including superseded decisions.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 [README.md](README.md) for current capabilities.
 
+## 0.6.1 — 2026-12-17
+
+GPT sessions compact at Codex's context window
+
+- **GPT sessions compact at their real context window.** Claude Code assumed 200K for
+  every GPT model, so a long GPT-6.3 Astra session compacted near 167K tokens, and Sol and
+  Terra far earlier than their 500K windows allow. Each OpenAI row now carries Codex's own
+  window (272K for Astra and Luna, 500K for Sol and Terra), written as that model's
+  `modelSettings` auto-compact window, so Claude Code compacts about 33K below it: near
+  239K on Astra, where Codex compacts at 245K. A window you set yourself with
+  `/autocompact` on a GPT model is kept, and uninstall takes back only Multi's own.
+  When `CLAUDE_CODE_AUTO_COMPACT_WINDOW` is set, it outranks those windows, so GPT rows
+  stay at 200K as before rather than let that value grow a conversation past what
+  OpenAI accepts.
+
 ## 0.6.0 — 2026-12-13
 
 Cursor becomes Grok Build with one grok per conversation; Gemini's questions, timers, /btw and skills work as Claude's; GPT-6.3 Astra
