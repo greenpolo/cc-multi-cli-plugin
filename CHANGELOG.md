@@ -4,7 +4,9 @@ Entries record changes when they were made, including superseded decisions.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 [README.md](README.md) for current capabilities.
 
-## Unreleased
+## 0.6.1 — 2026-12-17
+
+GPT sessions compact at Codex's context window
 
 - **GPT sessions compact at their real context window.** Claude Code assumed 200K for
   every GPT model, so a long GPT-6.3 Astra session compacted near 167K tokens, and Sol and
