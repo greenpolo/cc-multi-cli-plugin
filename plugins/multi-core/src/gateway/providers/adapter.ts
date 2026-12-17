@@ -17,6 +17,11 @@ interface PickerRow {
   description: string;
   /** Whether Claude Code's `/effort` applies to the row. */
   adjustableEffort: boolean;
+  /**
+   * The model's context window in tokens, as its own CLI sizes it. Claude Code then compacts
+   * against it; without it, Claude Code assumes 200K.
+   */
+  contextWindow?: number;
 }
 
 /** What core hands a provider when a session launches. */

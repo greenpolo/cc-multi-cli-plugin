@@ -1,6 +1,6 @@
 // What Multi keeps outside the plugin: `~/.local/share/multi-cli/state.json`, the front door's
-// certificate beside it, and two entries in Claude's user settings (`env.NODE_EXTRA_CA_CERTS`
-// and the `multi/` rows of `modelPicker`). Each session's gateway (serve.ts) writes them;
+// certificate beside it, and three entries in Claude's user settings (`env.NODE_EXTRA_CA_CERTS`,
+// the `multi/` rows of `modelPicker`, and their `modelSettings` auto-compact windows). Each session's gateway (serve.ts) writes them;
 // `/multi-core:uninstall` takes them back. Releases before 0.5 also installed a launch
 // command and a PATH block in a shell profile; the first session of this release removes them.
 
@@ -32,6 +32,11 @@ interface ClaudeChanges {
   trustFile?: string;
   /** What `env.NODE_EXTRA_CA_CERTS` held before; absent, nothing. */
   previousExtraCerts?: string;
+  /**
+   * The `modelSettings.<model>.autoCompactWindow` values Multi wrote, by model. A value that
+   * differs from the recorded one is the user's own (`/autocompact`), and is kept.
+   */
+  windows?: Record<string, number>;
 }
 
 interface LegacyLauncher {
@@ -68,7 +73,16 @@ function changesOf(value: unknown): ClaudeChanges | undefined {
     ...(isString(record.previousExtraCerts)
       ? { previousExtraCerts: record.previousExtraCerts }
       : {}),
+    ...(isRecord(record.windows) ? { windows: windowsOf(record.windows) } : {}),
   };
+}
+
+function windowsOf(value: Record<string, unknown>): Record<string, number> {
+  return Object.fromEntries(
+    Object.entries(value).filter((entry): entry is [string, number] =>
+      Number.isSafeInteger(entry[1]),
+    ),
+  );
 }
 
 /** The recorded state, reading what earlier releases wrote too. */
@@ -185,6 +199,7 @@ function claudeSettingsFile(env: NodeJS.ProcessEnv = process.env, homedir = os.h
 type ClaudeSettings = Record<string, unknown> & {
   env?: Record<string, string>;
   modelPicker?: { options?: Array<{ model?: unknown }> } & Record<string, unknown>;
+  modelSettings?: Record<string, unknown>;
 };
 
 async function readClaudeSettings(file: string): Promise<ClaudeSettings> {
@@ -242,27 +257,87 @@ export function trustFrontDoor(
 const isMultiRow = (option: { model?: unknown }) =>
   typeof option.model === 'string' && option.model.startsWith('multi/');
 
+/** One `/model` row as Multi offers it: `contextWindow` goes to `modelSettings`, not the row. */
+interface PickerRowSetting {
+  model: string;
+  contextWindow?: number;
+}
+
 /**
  * Put the connected providers' rows in Claude's own `/model` picker, keeping every row of
- * the user's own. Writes only on a change.
+ * the user's own, and give each row with a known context window its auto-compact window,
+ * so Claude Code compacts against the provider's real window rather than one it assumes.
+ * Writes only on a change.
  */
 export function updatePickerRows(
-  rows: ReadonlyArray<{ model: string }>,
+  rows: ReadonlyArray<PickerRowSetting>,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<boolean> {
   return withInstallation(async (state) => {
     const changes = state.settings ?? { settingsFile: claudeSettingsFile(env) };
     const settings = await readClaudeSettings(changes.settingsFile);
+    const before = JSON.stringify(settings);
     const own = (settings.modelPicker?.options ?? []).filter((option) => !isMultiRow(option));
-    const options = [...own, ...rows];
-    const next = state.settings ? undefined : { ...state, settings: changes };
-    if (JSON.stringify(settings.modelPicker?.options ?? []) === JSON.stringify(options)) {
-      return { state: next, result: false };
+    const options = [...own, ...rows.map(({ contextWindow: _window, ...row }) => row)];
+    if (JSON.stringify(settings.modelPicker?.options ?? []) !== JSON.stringify(options)) {
+      settings.modelPicker = { ...settings.modelPicker, options };
     }
-    settings.modelPicker = { ...settings.modelPicker, options };
+    const wanted = Object.fromEntries(
+      rows.flatMap(({ model, contextWindow }) =>
+        contextWindow === undefined ? [] : [[model, contextWindow]],
+      ),
+    );
+    const windows = writeWindows(settings, changes.windows ?? {}, wanted);
+    const next: ClaudeChanges = { ...changes, windows };
+    if (Object.keys(windows).length === 0) {
+      delete next.windows;
+    }
+    const recorded = JSON.stringify(changes.windows ?? {}) === JSON.stringify(windows);
+    const nextState = state.settings && recorded ? undefined : { ...state, settings: next };
+    if (JSON.stringify(settings) === before) {
+      return { state: nextState, result: false };
+    }
     await writeClaudeSettings(changes.settingsFile, settings);
-    return { state: next, result: true };
+    return { state: nextState, result: true };
   });
+}
+
+/**
+ * Set `modelSettings.<model>.autoCompactWindow` to each wanted window and take back the ones
+ * Multi wrote that are no longer wanted. A window that is not the one Multi recorded is the
+ * user's own and stays. Returns the windows Multi now owns.
+ */
+function writeWindows(
+  settings: ClaudeSettings,
+  ours: Readonly<Record<string, number>>,
+  wanted: Readonly<Record<string, number>>,
+): Record<string, number> {
+  const owned: Record<string, number> = {};
+  const models = settings.modelSettings ?? {};
+  for (const model of new Set([...Object.keys(ours), ...Object.keys(wanted)])) {
+    const entry = isRecord(models[model]) ? { ...models[model] } : {};
+    const current = entry.autoCompactWindow;
+    if (current !== undefined && current !== ours[model]) {
+      continue;
+    }
+    if (wanted[model] === undefined) {
+      delete entry.autoCompactWindow;
+    } else {
+      entry.autoCompactWindow = wanted[model];
+      owned[model] = wanted[model];
+    }
+    if (Object.keys(entry).length === 0) {
+      delete models[model];
+    } else {
+      models[model] = entry;
+    }
+  }
+  if (Object.keys(models).length === 0) {
+    delete settings.modelSettings;
+  } else {
+    settings.modelSettings = models;
+  }
+  return owned;
 }
 
 /** Undo `trustFrontDoor` and `updatePickerRows`, leaving the user's own settings as they were. */
@@ -278,6 +353,7 @@ async function restoreClaudeSettings(changes: ClaudeChanges) {
       delete settings.env;
     }
   }
+  writeWindows(settings, changes.windows ?? {}, {});
   if (settings.modelPicker?.options) {
     const options = settings.modelPicker.options.filter((option) => !isMultiRow(option));
     if (options.length === 0 && Object.keys(settings.modelPicker).length === 1) {
