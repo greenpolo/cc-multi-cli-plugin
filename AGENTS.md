@@ -5,7 +5,7 @@
 Read [ARCHITECTURE.md](ARCHITECTURE.md) and [README.md](README.md) first. Setup
 and provider details live in [docs/installation.md](docs/installation.md),
 [docs/openai.md](docs/openai.md),
-[docs/zen.md](docs/zen.md), [docs/antigravity.md](docs/antigravity.md), [docs/grok.md](docs/grok.md),
+[docs/zen.md](docs/zen.md), [docs/nodehelix.md](docs/nodehelix.md), [docs/antigravity.md](docs/antigravity.md), [docs/grok.md](docs/grok.md),
 [docs/permissions.md](docs/permissions.md), and [docs/platform-support.md](docs/platform-support.md).
 Claude Code function-hook UI and extensibility rules live in
 [docs/claude-mods.md](docs/claude-mods.md).
@@ -30,6 +30,7 @@ Claude Code function-hook UI and extensibility rules live in
 | `plugins/multi-core/src/account.ts`, `setup.ts`, `uninstall.ts`, `install/` | The `/multi-core:login`, `setup` and `uninstall` scripts, and what Multi keeps outside the plugin (`installation.ts`: state, Claude settings entries, the old launcher's removal). |
 | `plugins/multi-openai/src/` | Codex authentication, models, request construction (`gateway-request.ts`), and instructions. |
 | `plugins/multi-zen/src/` | Zen API-key authentication, catalogs, request construction (`gateway-request.ts`), and translations. |
+| `plugins/multi-nodehelix/src/` | NodeHelix API-key authentication, catalog, request construction (`gateway-request.ts`), and Anthropic Messages translation. |
 | `plugins/multi-antigravity/src/` | `agy` CLI harness, models, hooks, requests, permissions, and the Claude stand-in subagents (`stand-ins.ts`). |
 | `plugins/multi-grok/src/` | Grok Build (formerly Cursor) harness: one `grok agent stdio` per conversation over ACP (`acp.ts`), grok's home folder of Multi's own (`home.ts`), Claude subagents through grok's own hooks (`subagents.ts`, `grok-hook.ts`), models, requests, permissions, and quota. |
 | `test/live/` | The tests: opt-in checks against real CLIs and provider services. There are no offline tests. |

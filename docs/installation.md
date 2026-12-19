@@ -21,6 +21,7 @@
   URL and Claude Code turns Remote Control off.
 - OpenAI: the official Codex CLI (`codex`) and a ChatGPT login.
 - OpenCode Zen: a Zen API key in OpenCode's auth store or `OPENCODE_API_KEY`.
+- NodeHelix: a NodeHelix API key in `NODEHELIX_API_KEY` ([nodehelix.io/dashboard/ai](https://nodehelix.io/dashboard/ai)).
 - Antigravity: the official `agy` CLI and its native login.
 - Grok Build (formerly Cursor): the official `grok` CLI and its own login (`grok login`).
 
@@ -32,6 +33,7 @@ In Claude Code, add the marketplace and install the providers you want:
 /plugin marketplace add greenpolo/cc-multi-cli-plugin
 /plugin install multi-openai@cc-multi-cli-plugin
 /plugin install multi-zen@cc-multi-cli-plugin
+/plugin install multi-nodehelix@cc-multi-cli-plugin
 /plugin install multi-antigravity@cc-multi-cli-plugin
 /plugin install multi-grok@cc-multi-cli-plugin
 /reload-plugins
@@ -73,10 +75,10 @@ the environment overrides it for one session.
 /multi-core:setup --models multi/openai/gpt-6.3-astra,multi/zen/kimi-k3
 ```
 
-By default the picker shows all six OpenAI models, five Zen models, the models
-`agy` advertises, and three Grok Build rows. To add one model to that, run
+By default the picker shows all six OpenAI models, five Zen models, five NodeHelix models,
+the models `agy` advertises, and three Grok Build rows. To add one model to that, run
 `/multi-core:setup --models +multi/zen/glm-5.2`; `/multi-core:login --grok-models`
-(or `--zen-models`, `--antigravity-models`) prints the IDs.
+(or `--zen-models`, `--nodehelix-models`, `--antigravity-models`) prints the IDs.
 
 Any agent type, built-in or your own, runs on one of these models when the Agent tool's
 `model` parameter names it, as a short id (`kimi-k3`) or the full `multi/zen/kimi-k3`
@@ -92,6 +94,7 @@ selectable.
 | OpenCode Zen | `opencode auth login` (choose OpenCode Zen) | A Zen API key in OpenCode's store, or `OPENCODE_API_KEY` |
 | Antigravity | `agy`'s own sign-in | The official `agy` login |
 | Grok Build | `grok login` | The official Grok Build (formerly Cursor) login |
+| NodeHelix | Set `NODEHELIX_API_KEY` | A NodeHelix API key from [nodehelix.io/dashboard/ai](https://nodehelix.io/dashboard/ai) |
 
 Every login belongs to the provider; Multi reads it and finds `codex`, `agy` and `grok` on
 your `PATH`. Run Zen's and Grok's sign-in in your own terminal. A session names each

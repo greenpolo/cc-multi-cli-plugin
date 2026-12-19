@@ -37,6 +37,12 @@
       "source": "./plugins/multi-grok",
       "version": "0.6.1",
       "description": "Official Grok Build CLI harness (Grok and the former Cursor)"
+    },
+    {
+      "name": "multi-nodehelix",
+      "source": "./plugins/multi-nodehelix",
+      "version": "0.6.1",
+      "description": "NodeHelix direct API models"
     }
   ]
 }

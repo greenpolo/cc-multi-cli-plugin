@@ -13,6 +13,7 @@ their own data handling and privacy policies.
 | Anthropic | `https://api.anthropic.com` through Claude's configured connection | Claude Messages requests, conversation context, tools, and attachments. |
 | OpenAI | Codex app-server and `https://chatgpt.com/backend-api/codex` | Selected conversation, instructions, tools, and attachments; Codex handles authentication. |
 | Zen | `https://opencode.ai/zen/v1/` | Selected conversation, instructions, tools, and attachments. |
+| NodeHelix | `https://nodehelix.io/api/v1/messages` | Selected conversation, instructions, tools, and attachments. |
 | Antigravity | Official `agy` CLI | Selected conversation, workspace context, tools, and tool results through the CLI's native run. |
 | Grok Build | Official `grok` CLI (formerly Cursor) | Selected conversation, workspace context, tools, and tool results through the CLI's native run. |
 

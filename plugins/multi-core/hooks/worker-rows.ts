@@ -1,7 +1,7 @@
 import type { AgentInfo, Register } from 'claude-code';
 import { atom, read } from 'claude-code';
 import { brandOfType, workerModel } from './brand.ts';
-import { isHarnessModel } from './provider.ts';
+import { isHarnessModel, isHarnessProvider } from './provider.ts';
 
 // State values are named where they are read: the engine's scan reads an atom's plugin and key
 // from this file's own source, not across an import.
@@ -120,8 +120,7 @@ export const register = (on: Parameters<Register>[0]) => {
       name: agent.type,
       nameWidth,
       step: running ? (await read($, workerSteps))[agent.id] : undefined,
-      isHarness:
-        typeof model === 'string' ? isHarnessModel(model) : !['openai', 'zen'].includes(brand.key),
+      isHarness: typeof model === 'string' ? isHarnessModel(model) : isHarnessProvider(brand.key),
       now: await $.clock.now(),
     });
     return next({ ...event, props: { ...agent, body } });

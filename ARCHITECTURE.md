@@ -3,7 +3,7 @@
 See [AGENTS.md](AGENTS.md) for contributor rules and [README.md](README.md) for
 usage. Provider setup and limits are documented in [docs/installation.md](docs/installation.md),
 [docs/openai.md](docs/openai.md),
-[docs/zen.md](docs/zen.md), [docs/antigravity.md](docs/antigravity.md), [docs/grok.md](docs/grok.md),
+[docs/zen.md](docs/zen.md), [docs/nodehelix.md](docs/nodehelix.md), [docs/antigravity.md](docs/antigravity.md), [docs/grok.md](docs/grok.md),
 [docs/permissions.md](docs/permissions.md), and [docs/platform-support.md](docs/platform-support.md).
 
 ## Overview
@@ -225,6 +225,7 @@ subagent runs in the foreground for grok.
 | --- | --- | --- | --- |
 | OpenAI | Claude Code tools and loop | Gateway and provider reasoning state | Codex login |
 | Zen | Claude Code tools and loop | Gateway and Zen reasoning/cache state | Zen API key |
+| NodeHelix | Claude Code tools and loop | Gateway and NodeHelix thinking/cache state | `NODEHELIX_API_KEY` |
 | Antigravity | `agy` CLI loop | Antigravity native history and cache | `agy` login |
 | Grok Build | `grok` over ACP, one per conversation | grok's native sessions on disk | `grok login` (formerly Cursor) |
 
