@@ -8,6 +8,7 @@ export const PROVIDERS: Readonly<Record<string, { label: string; harness: boolea
   antigravity: { label: 'Antigravity', harness: true },
   grok: { label: 'Grok', harness: true },
   zen: { label: 'Zen', harness: false },
+  nodehelix: { label: 'NodeHelix', harness: false },
 };
 
 function providerOf(model: string | undefined) {
@@ -36,6 +37,11 @@ export function workerProvider(type: unknown): string | undefined {
   return Object.keys(PROVIDERS).find(
     (provider) => name === PROVIDERS[provider]?.label || name === `multi-${provider}`,
   );
+}
+
+/** These providers execute tools outside Claude Code and need policy translation. */
+export function isHarnessProvider(name: string): boolean {
+  return PROVIDERS[name]?.harness ?? false;
 }
 
 /** These providers execute tools outside Claude Code and need policy translation. */

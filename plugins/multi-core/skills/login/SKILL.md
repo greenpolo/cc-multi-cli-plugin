@@ -18,8 +18,8 @@ and in cmd `"%CLAUDE_PLUGIN_ROOT%\plugins\multi-core\src\account.ts"`.
   where Multi can read it.
 
 The other providers use their own sign-in, which the user runs in their own terminal:
-`grok login` for Grok Build (formerly Cursor), `agy`'s sign-in for Antigravity, and `opencode auth login`
-(choose OpenCode Zen) or `OPENCODE_API_KEY` for Zen. Tell the user that command rather
+`grok login` for Grok Build (formerly Cursor), `agy`'s sign-in for Antigravity, `opencode auth login`
+(choose OpenCode Zen) or `OPENCODE_API_KEY` for Zen, and `NODEHELIX_API_KEY` for NodeHelix. Tell the user that command rather
 than running it.
 
 Never accept, request, read or print credentials in chat; logins stay with each
@@ -27,4 +27,4 @@ provider. Afterwards, tell the user to start a new session so the provider's mod
 appear.
 
 The same script lists a provider's catalog: `account.ts --grok-models`,
-`--antigravity-models` or `--zen-models`.
+`--antigravity-models`, `--zen-models`, or `--nodehelix-models`.

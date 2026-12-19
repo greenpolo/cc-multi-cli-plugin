@@ -4,6 +4,10 @@ Entries record changes when they were made, including superseded decisions.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 [README.md](README.md) for current capabilities.
 
+## Unreleased
+
+- **NodeHelix direct API provider (`multi-nodehelix`).** Adds `plugins/multi-nodehelix/` using NodeHelix's native Anthropic Messages endpoint (`https://nodehelix.io/api/v1/messages`) with `NODEHELIX_API_KEY`, curated default `/model` rows (`deepseek-v4.1-flash`, `deepseek-v4-pro`, `glm-5.4`, `glm-5.3-flash`, `seed-2.0-code`), full tool-capable catalog selection via `--models` / `MULTI_NODEHELIX_MODELS`, `--nodehelix-models`, and model context windows for auto-compaction.
+
 ## 0.6.1 — 2026-12-17
 
 GPT sessions compact at Codex's context window

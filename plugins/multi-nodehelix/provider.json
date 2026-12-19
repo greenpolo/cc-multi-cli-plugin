@@ -1,0 +1,16 @@
+{
+  "name": "nodehelix",
+  "label": "NodeHelix",
+  "kind": "direct",
+  "order": 60,
+  "runs": "Claude Code's tools",
+  "signIn": "set NODEHELIX_API_KEY (create a key at https://nodehelix.io/dashboard/ai)",
+  "usage": {
+    "name": "NodeHelix",
+    "url": "https://nodehelix.io/dashboard/ai",
+    "unavailable": [
+      "NodeHelix uses a prepaid IDR wallet with no separate quota endpoint.",
+      "Check https://nodehelix.io/dashboard/ai for balance and usage."
+    ]
+  }
+}

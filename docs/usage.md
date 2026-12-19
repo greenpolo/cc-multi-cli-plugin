@@ -13,6 +13,7 @@ under Claude Code's `/usage`.
 | OpenCode Zen | Go subscription quota windows and resets when entitled; prepaid balance and billed API spend require the billing console |
 | Antigravity | Native account quota groups, percent left, reset times, and AI credit balance when reported |
 | Grok Build | What `grok usage` prints: plan, percent of the monthly limit used, and the next reset |
+| NodeHelix | No separate quota endpoint; prepaid IDR wallet balance and usage are on [nodehelix.io/dashboard/ai](https://nodehelix.io/dashboard/ai) |
 
 `/quota` makes read-only account lookups, never a model call, and always asks the
 provider afresh. A provider that cannot be reached says so; the others still show.
