@@ -4,6 +4,16 @@ Entries record changes when they were made, including superseded decisions.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 [README.md](README.md) for current capabilities.
 
+## 0.6.2 — 2026-12-19
+
+GPT and Gemini rows work again in Claude Code 2.1.353
+
+- **GPT and Gemini models no longer show "Not available" in `/model`.** Claude Code
+  2.1.353 no longer offers Sonnet 4.6, and every Multi row that takes an effort level
+  borrowed Sonnet 4.6's settings, so Claude Code marked those rows unavailable. They now
+  borrow Opus 4.6's, which keeps the same 200K window and effort levels. Rows without
+  effort levels (Antigravity's Claude models, Grok Build) were never affected.
+
 ## 0.6.1 — 2026-12-17
 
 GPT sessions compact at Codex's context window
