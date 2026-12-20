@@ -93,8 +93,9 @@ async function readSettings(value: string) {
   return extra;
 }
 
-/** Client compatibility only, not provider equivalence. Both 200K profiles cap any window
- * at 200K. A row with a larger known window takes a native 1M profile, and its
+/** Client compatibility only, not provider equivalence. Each profile must be a model Claude
+ * Code still lists: a row whose profile it no longer resolves shows as "Not available"
+ * (Claude Code 2.1.353 dropped Sonnet 4.6). Both 200K profiles cap any window at 200K. A row with a larger known window takes a native 1M profile, and its
  * `modelSettings` auto-compact window (install/installation.ts) brings Claude Code's window
  * down to the provider's own; Claude Code caps an auto-compact window at the profile's.
  * Provider validation remains authoritative for every requested effort value. */
@@ -102,7 +103,7 @@ function pickerProfile(adjustableEffort: boolean, contextWindow: number | undefi
   if (contextWindow !== undefined && contextWindow > 200_000) {
     return 'claude-sonnet-5';
   }
-  return adjustableEffort ? 'claude-sonnet-4-6' : 'claude-haiku-4-5';
+  return adjustableEffort ? 'claude-opus-4-6' : 'claude-haiku-4-5';
 }
 
 /**
