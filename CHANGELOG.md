@@ -4,6 +4,16 @@ Entries record changes when they were made, including superseded decisions.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 [README.md](README.md) for current capabilities.
 
+## Unreleased
+
+- **Gemini's tool rows show while they run.** When Gemini (Antigravity) works as the
+  main agent or a worker, each tool row now appears the moment Gemini starts the tool,
+  with Claude Code's running dot, and fills in when the tool ends, as Claude's own rows
+  do. Before, a row appeared only once its tool had finished, so a long command or a
+  stretch of tools showed nothing for a while and then several rows at once. A command
+  Gemini leaves running in the background shows as running in the background, and its
+  result arrives in a row of its own when it ends.
+
 ## 0.6.2 — 2026-12-19
 
 GPT and Gemini rows work again in Claude Code 2.1.353

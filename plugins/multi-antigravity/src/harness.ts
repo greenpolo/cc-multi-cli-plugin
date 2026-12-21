@@ -320,10 +320,15 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
       signal.throwIfAborted();
       let streamed = '';
       let initSave: Promise<void> | undefined;
-      // Each finished tool step becomes a display row in this reply, named after
-      // agy's own tool; the terse summary is written when the run commits.
-      const actions = new NativeActionTracker(TAG, turn.observe, (block) =>
-        response.displayRow(block),
+      // Each tool step becomes a display row in this reply as it starts (agy reports a
+      // step's whole input then), named after agy's own tool; the row shows while the
+      // step runs and gets its output when it ends. The terse summary is written when
+      // the run commits.
+      const actions = new NativeActionTracker(
+        TAG,
+        turn.observe,
+        (block) => response.displayRow(block),
+        { live: true },
       );
       const calls = new HarnessModelCalls();
       const spec = processSpec(

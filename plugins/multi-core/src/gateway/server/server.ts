@@ -32,6 +32,7 @@ import { ModBridge } from '../mod/bridge.ts';
 import {
   DisplayRows,
   FollowUpUnavailable,
+  RunRows,
   recordedRest,
   unavailableFollowUp,
 } from '../mod/display-rows.ts';
@@ -295,6 +296,14 @@ export function createNativeGateway({
     // Each finished native action becomes a display row in the run's reply, so it
     // anchors in this session's (or this worker's) own transcript.
     const lifecycle = modBridge.begin(scope, body.model ?? provider);
+    // A harness that reports an action's whole input at its start opens the row then,
+    // and Claude Code shows it running until the action ends.
+    const rows = new RunRows(displayRows, scope, {
+      opened: (id) => run.rowOpened(id),
+      settled: (id) => run.rowSettled(id),
+    });
+    run.onOverrun = (ids) => rows.background(ids);
+    run.done.then(() => rows.end());
     const observe = (observation: NativeObservation) => {
       if (observation.type === 'toolset') {
         displayRows.announce(observation.tools);
@@ -302,8 +311,8 @@ export function createNativeGateway({
       }
       modBridge.observe(scope, lifecycle, observation);
       return observation.type === 'completed'
-        ? displayRows.issue(scope, observation.row)
-        : undefined;
+        ? rows.completed(observation.id, observation.row)
+        : rows.started(observation.id, observation.row);
     };
     // A failed compaction turn must not leave its scope tool-free.
     const finishCompaction = () =>

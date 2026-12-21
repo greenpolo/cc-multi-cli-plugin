@@ -94,7 +94,28 @@ export type DisplayToolUse = {
   input: Record<string, unknown>;
 };
 
-type IssuedRow = { session: string; id: string; output: string; isError: boolean };
+/**
+ * A row the gateway wrote. A row opened when its action started has no `output`
+ * until the action settles; `extra` holds what only the result tells (a failure,
+ * an unconfirmed end, fields derived from the result), which the mod merges into
+ * the row's input when it draws the result.
+ */
+type IssuedRow = {
+  session: string;
+  id: string;
+  output?: string;
+  isError: boolean;
+  extra?: Record<string, unknown>;
+  waiters: Set<() => void>;
+};
+
+/** What `/multi/mod/display` answers for a row: its result, or that it still runs. */
+export type RowAnswer =
+  | { output: string; isError: boolean; input?: Record<string, unknown> }
+  | { pending: true };
+
+/** A native action that has started, as a harness reports it: a row can open for it at once. */
+export type NativeStart = { tool: string; input: unknown };
 
 /** A follow-up request names rows another session, worker or provider's reply wrote. */
 export class FollowUpRefused extends Error {}
@@ -414,6 +435,16 @@ function mirroredInput(
   return { kind: mirror.kind, ...fields, ...derivedFields(derived), native };
 }
 
+/**
+ * The row input fields only a result gives (`DerivedMirror`): its fields and, when it
+ * names another built-in, that built-in's fields, as `mirroredInput` would have
+ * written them had the row opened with its result.
+ */
+function resultFields(tool: string, input: unknown, derived: DerivedMirror) {
+  const { native: _native, ...fields } = mirroredInput(tool, input, derived);
+  return fields;
+}
+
 /** Native parameters, bounded: long strings and nested values are cut, never dropped silently. */
 function boundedInput(input: unknown): Record<string, unknown> {
   const record = inputRecord(input);
@@ -482,7 +513,20 @@ export class DisplayRows {
    * in the reply's summary only).
    */
   issue(scope: string, row: NativeRow): DisplayToolUse | undefined {
-    const name = displayName(row.tool);
+    const opened = this.open(scope, row);
+    if (opened) {
+      this.settle(opened.token, row);
+    }
+    return opened?.block;
+  }
+
+  /**
+   * One tool_use block for a native action that has just started, so its row shows
+   * while it runs, as a Claude tool's does; `settle` gives it its result. Undefined
+   * when the mod has not registered that tool.
+   */
+  open(scope: string, start: NativeStart): { block: DisplayToolUse; token: string } | undefined {
+    const name = displayName(start.tool);
     const session = sessionOf(scope);
     if (!name || !this.registered.get(session)?.has(name)) {
       return undefined;
@@ -492,30 +536,88 @@ export class DisplayRows {
     setBounded(
       this.rows,
       token,
-      { session, id, output: bounded(row.output, maximumOutput), isError: row.error },
+      { session, id, isError: false, waiters: new Set<() => void>() },
       maximumRows,
       'lru',
     );
     return {
-      type: 'tool_use',
-      id,
-      name: `${DISPLAY_TOOL_PREFIX}${name}`,
-      input: {
-        ...mirroredInput(name, row.input, row.mirror),
-        ...(row.error ? { failed: true } : {}),
-        ...(row.unconfirmed && !row.error ? { unconfirmed: true } : {}),
-        [ROW_TOKEN]: token,
+      token,
+      block: {
+        type: 'tool_use',
+        id,
+        name: `${DISPLAY_TOOL_PREFIX}${name}`,
+        input: { ...mirroredInput(name, start.input), [ROW_TOKEN]: token },
       },
     };
   }
 
-  /** The native output a row carries, only for the token, call and session it was issued for. */
-  verify(session: unknown, token: unknown, toolUseId: unknown) {
-    const row = typeof token === 'string' ? this.rows.get(token) : undefined;
-    if (!row || row.session !== session || row.id !== toolUseId) {
+  /** Gives an open row its result once; a later settle of the same row changes nothing. */
+  settle(token: string, row: NativeRow) {
+    const issued = this.rows.get(token);
+    if (!issued || issued.output !== undefined) {
+      return;
+    }
+    const name = displayName(row.tool) ?? row.tool;
+    const extra: Record<string, unknown> = {
+      ...(row.mirror ? resultFields(name, row.input, row.mirror) : {}),
+      ...(row.error ? { failed: true } : {}),
+      ...(row.unconfirmed && !row.error ? { unconfirmed: true } : {}),
+    };
+    issued.output = bounded(row.output, maximumOutput);
+    issued.isError = row.error;
+    if (Object.keys(extra).length) {
+      issued.extra = extra;
+    }
+    for (const wake of issued.waiters) {
+      wake();
+    }
+    issued.waiters.clear();
+  }
+
+  /** A row's answer, only for the token, call and session it was issued for. */
+  verify(session: unknown, token: unknown, toolUseId: unknown): RowAnswer | undefined {
+    const row = this.issued(session, token, toolUseId);
+    if (!row) {
       return undefined;
     }
-    return { output: row.output, isError: row.isError };
+    if (row.output === undefined) {
+      return { pending: true };
+    }
+    return {
+      output: row.output,
+      isError: row.isError,
+      ...(row.extra ? { input: row.extra } : {}),
+    };
+  }
+
+  /**
+   * A row's answer once its action settles, or `{ pending: true }` after `ms` (the
+   * mod then asks again), or sooner when `signal` ends the wait.
+   */
+  async wait(
+    session: unknown,
+    token: unknown,
+    toolUseId: unknown,
+    ms: number,
+    signal?: AbortSignal,
+  ): Promise<RowAnswer | undefined> {
+    const row = this.issued(session, token, toolUseId);
+    if (row && row.output === undefined && !signal?.aborted) {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      const timer = setTimeout(resolve, ms);
+      timer.unref();
+      signal?.addEventListener('abort', () => resolve(), { once: true });
+      row.waiters.add(resolve);
+      await promise;
+      clearTimeout(timer);
+      row.waiters.delete(resolve);
+    }
+    return this.verify(session, token, toolUseId);
+  }
+
+  private issued(session: unknown, token: unknown, toolUseId: unknown) {
+    const row = typeof token === 'string' ? this.rows.get(token) : undefined;
+    return row && row.session === session && row.id === toolUseId ? row : undefined;
   }
 
   forgetSession(session: string) {
@@ -823,4 +925,81 @@ export function withoutDisplayTools(
     ...(body.tools ? { tools } : {}),
     ...(body.messages ? { messages: stripped } : {}),
   };
+}
+
+const backgroundOutput =
+  'Still running in the background; its result shows in a row of its own when it ends.';
+const endedOutput = 'The native run ended before this action reported its end.';
+
+/** What a run's open rows tell the run serving them (`StepRun`). */
+export type RowHolds = { opened: (id: string) => void; settled: (id: string) => void };
+
+type OpenRow = { token: string; id: string; start: NativeStart };
+
+/**
+ * One native run's rows, opened as their actions start and settled as they end, so
+ * each shows while its action runs. A row the run moved on from while its action
+ * still ran is answered as running in the background, and the action's end then
+ * writes a row of its own; a row still open when the run ends is settled unconfirmed.
+ */
+export class RunRows {
+  private readonly rows: DisplayRows;
+  private readonly scope: string;
+  private readonly holds: RowHolds;
+  /** Open rows by the harness's action id. */
+  private readonly open = new Map<string, OpenRow>();
+
+  constructor(rows: DisplayRows, scope: string, holds: RowHolds) {
+    this.rows = rows;
+    this.scope = scope;
+    this.holds = holds;
+  }
+
+  /** The row for an action that started, when the harness asks for it at once. */
+  started(action: string, start: NativeStart | undefined): DisplayToolUse | undefined {
+    const opened = start && !this.open.has(action) ? this.rows.open(this.scope, start) : undefined;
+    if (!(start && opened)) {
+      return undefined;
+    }
+    this.open.set(action, { token: opened.token, id: opened.block.id, start });
+    this.holds.opened(opened.block.id);
+    return opened.block;
+  }
+
+  /** Settles the action's open row, or writes a finished row when it has none open. */
+  completed(action: string, row: NativeRow): DisplayToolUse | undefined {
+    const open = this.open.get(action);
+    if (!open) {
+      return this.rows.issue(this.scope, row);
+    }
+    this.settle(action, open, row);
+    return undefined;
+  }
+
+  /** Answers the open rows `ids` as running in the background. */
+  background(ids: readonly string[]) {
+    for (const [action, open] of this.open) {
+      if (ids.includes(open.id)) {
+        this.settle(action, open, { ...open.start, output: backgroundOutput, error: false });
+      }
+    }
+  }
+
+  /** Settles every row still open: the run has ended. */
+  end() {
+    for (const [action, open] of this.open) {
+      this.settle(action, open, {
+        ...open.start,
+        output: endedOutput,
+        error: false,
+        unconfirmed: true,
+      });
+    }
+  }
+
+  private settle(action: string, open: OpenRow, row: NativeRow) {
+    this.open.delete(action);
+    this.rows.settle(open.token, row);
+    this.holds.settled(open.id);
+  }
 }

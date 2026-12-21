@@ -44,7 +44,13 @@ const refusal =
   'it is not a tool a model can call.';
 
 type On = Parameters<Register>[0];
-type Row = { output: string; isError: boolean };
+/** A row's answer: its result, with what only the result tells merged into its input. */
+type Row = { output: string; isError: boolean; input?: Record<string, unknown> };
+/** How many held waits a row's call makes (25 s each at the gateway) before it gives up. */
+const maximumWaits = 2880;
+/** How many held waits in a row may go unanswered before the row ends. */
+const maximumSilent = 3;
+const unanswered = 'The Multi gateway stopped answering for this native action.';
 
 // Named where it is read: the engine's scan reads an atom's plugin and key from this file.
 const modKeys = atom(
@@ -85,6 +91,12 @@ export type RowsClient = RowGateway & {
  * and never written from a render hook, which `$.state` refuses.
  */
 const inputs = new Map<string, Record<string, unknown>>();
+/**
+ * What a row's result told of its input (a failure, an unconfirmed end, fields derived
+ * from the result), by tool_use id: a row opened while its action ran was written
+ * before its result, so its drawing merges these over the input.
+ */
+const settled = new Map<string, Record<string, unknown>>();
 
 export function isDisplayTool(tool: unknown): tool is string {
   return typeof tool === 'string' && tool.startsWith(prefix);
@@ -102,7 +114,7 @@ export const register = (on: On) => {
     if (!isDisplayTool(event.tool)) {
       return next(event);
     }
-    const row = await issuedRow(rowGateway($), event.input, event.tool_use_id);
+    const row = await issuedRow(rowGateway($), event.input, event.tool_use_id, false);
     return row
       ? { decision: 'allow' as const, reason: 'A row the Multi gateway issued for this call.' }
       : { decision: 'deny' as const, reason: refusal };
@@ -111,8 +123,9 @@ export const register = (on: On) => {
     if (!isDisplayTool(event.props.tool)) {
       return next(event);
     }
-    const input = record(event.props.input) ?? {};
-    remember(event.props.tool_use_id, input);
+    const written = record(event.props.input) ?? {};
+    remember(event.props.tool_use_id, written);
+    const input = { ...written, ...settled.get(event.props.tool_use_id) };
     return toolHeader($.ui.resolve(event), {
       name: event.props.tool.slice(prefix.length),
       summary: headerSummary(input, await sessionCwd($)),
@@ -124,7 +137,10 @@ export const register = (on: On) => {
       return next(event);
     }
     const tags = $.ui.resolve(event);
-    const input = inputs.get(event.props.tool_use_id) ?? {};
+    const input = {
+      ...inputs.get(event.props.tool_use_id),
+      ...settled.get(event.props.tool_use_id),
+    };
     const output = outputText(event.props.output);
     if (event.props.isErrored || input.failed === true) {
       return response(tags, errorBody(tags, output || 'failed'));
@@ -145,15 +161,27 @@ export const register = (on: On) => {
 
 /**
  * A display row's call, answered with the native output when the gateway issued its
- * token for this call; any other call to a display name is refused. `register.ts`
- * routes display tools here from the module's one `tool.call` hook.
+ * token for this call; any other call to a display name is refused. A row opened
+ * while its action runs is answered when the action ends, so Claude Code shows it
+ * running until then, as it shows its own tools. `register.ts` routes display tools
+ * here from the module's one `tool.call` hook.
  */
-export async function callDisplayRow(client: RowGateway, event: { tool_use_id?: string }) {
-  const row = await issuedRow(client, event, event.tool_use_id);
+export async function callDisplayRow(
+  client: RowGateway,
+  event: { tool_use_id?: string },
+  signal?: AbortSignal,
+) {
+  const row = await settledRow(client, event, signal);
+  if (row === 'unanswered') {
+    return { isError: true as const, result: signal?.aborted ? 'Interrupted' : unanswered };
+  }
   if (!row) {
     return { deny: refusal };
   }
   remember(String(event.tool_use_id), event as Record<string, unknown>);
+  if (row.input) {
+    rememberBounded(settled, String(event.tool_use_id), row.input, maximumRemembered);
+  }
   return row.isError
     ? { isError: true as const, result: row.output }
     : { result: [{ type: 'text', text: row.output }] };
@@ -226,25 +254,64 @@ async function acknowledged(client: RowsClient, registered: readonly string[]): 
   return typeof reply?.registered === 'number';
 }
 
-/** The native output of a row, only when the gateway issued its token for this call. */
-async function issuedRow(client: RowGateway, input: unknown, toolUseId: unknown) {
+/** A row's result once its action ended, asking again while the gateway says it runs. */
+async function settledRow(
+  client: RowGateway,
+  event: { tool_use_id?: string },
+  signal: AbortSignal | undefined,
+): Promise<Row | 'unanswered' | undefined> {
+  let silent = 0;
+  for (let attempt = 0; attempt < maximumWaits && !signal?.aborted; attempt++) {
+    const row = await issuedRow(client, event, event.tool_use_id, true, signal);
+    // A held wait the engine's fetch cut short is asked again; a gateway that keeps
+    // not answering ends the row.
+    silent = row === 'unanswered' ? silent + 1 : 0;
+    if (row !== 'pending' && (row !== 'unanswered' || silent >= maximumSilent)) {
+      return row;
+    }
+  }
+  return 'unanswered';
+}
+
+/**
+ * A row's answer, only when the gateway issued its token for this call: its result,
+ * or `pending` while its action runs. With `wait`, the gateway holds the call until
+ * the action ends (25 s at most); the wait is a fetch, not a `$.clock` wait, so it
+ * does not count against the hook's own-time budget.
+ */
+async function issuedRow(
+  client: RowGateway,
+  input: unknown,
+  toolUseId: unknown,
+  wait: boolean,
+  signal?: AbortSignal,
+): Promise<Row | 'pending' | 'unanswered' | undefined> {
   const token = record(input)?.[tokenKey];
   if (typeof token !== 'string' || typeof toolUseId !== 'string') {
     return undefined;
   }
-  const reply = record(
-    accepted(
-      await postJson(client.wire, '/multi/mod/display', {
-        sessionId: await client.sessionId(),
-        token,
-        toolUseId,
-      }),
-    ),
+  const answer = await postJson(
+    client.wire,
+    '/multi/mod/display',
+    { sessionId: await client.sessionId(), token, toolUseId, ...(wait ? { wait } : {}) },
+    wait ? { timeoutMs: 0, ...(signal ? { signal } : {}) } : {},
   );
+  if (wait && answer === undefined) {
+    return 'unanswered';
+  }
+  const reply = record(accepted(answer));
+  if (reply?.pending === true) {
+    return 'pending';
+  }
   if (!reply || typeof reply.output !== 'string') {
     return undefined;
   }
-  return { output: reply.output, isError: reply.isError === true } satisfies Row;
+  const extra = record(reply.input);
+  return {
+    output: reply.output,
+    isError: reply.isError === true,
+    ...(extra ? { input: extra } : {}),
+  } satisfies Row;
 }
 
 /** The row's dot: red for a failure, grey while running or when never confirmed, else green. */

@@ -3,11 +3,15 @@ import type { PermissionContext, PermissionModes } from '../providers/mode-hook.
 import type { WorkerModels } from '../providers/worker-models.ts';
 import { isRecord } from '../util/record.ts';
 import type { ModBridge } from './bridge.ts';
-import type { DisplayRows } from './display-rows.ts';
+import type { DisplayRows, RowAnswer } from './display-rows.ts';
+
 import type { ModSessionKeys } from './keys.ts';
 import type { ProviderUsageDashboard } from './provider-usage.ts';
 import type { ReceiptLedger } from './receipts.ts';
 import { usageRoute } from './usage.ts';
+
+/** How long a row's call is held while its action runs, before the mod asks again. */
+const rowWaitMs = 25_000;
 
 function text(value: unknown, name: string) {
   if (typeof value !== 'string' || value.length === 0 || value.length > 512) {
@@ -95,7 +99,7 @@ export async function handleModRoute(
         }
         return displayRoute(req, res, url.pathname, parsed, rows);
       case '/multi/mod/display':
-        return displayRoute(req, res, url.pathname, parsed, rows);
+        return await displayRoute(req, res, url.pathname, parsed, rows);
       case '/multi/mod/models':
         method(req, 'GET');
         return reply(res, { guidance: context.permissionModes?.modelGuidance() ?? '' });
@@ -185,9 +189,10 @@ async function handlePostRoute(
 /**
  * Display rows: the mod acknowledges the display tools it registered, and
  * answers a row's call with the native output only for a token this gateway
- * issued for that session and call. Any other call is refused.
+ * issued for that session and call. Any other call is refused. A call with `wait`
+ * is held while the row's action still runs, up to `rowWaitMs`; the mod then asks again.
  */
-function displayRoute(
+async function displayRoute(
   req: IncomingMessage,
   res: ServerResponse,
   route: string,
@@ -205,7 +210,14 @@ function displayRoute(
   if (route === '/multi/mod/display-tools') {
     return reply(res, rows.acknowledge(sessionId, parsed.registered));
   }
-  const row = rows.verify(sessionId, parsed.token, parsed.toolUseId);
+  let row: RowAnswer | undefined;
+  if (parsed.wait === true) {
+    const gone = new AbortController();
+    res.once('close', () => gone.abort());
+    row = await rows.wait(sessionId, parsed.token, parsed.toolUseId, rowWaitMs, gone.signal);
+  } else {
+    row = rows.verify(sessionId, parsed.token, parsed.toolUseId);
+  }
   if (!row) {
     return reply(
       res,
