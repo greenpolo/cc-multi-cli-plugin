@@ -4,6 +4,14 @@ Entries record changes when they were made, including superseded decisions.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 [README.md](README.md) for current capabilities.
 
+## Unreleased
+
+- **Gemini and Grok sessions no longer compact on every turn.** Claude Code's automatic
+  compaction shrank only Claude's copy of the conversation; agy and grok kept their full
+  context and reported it, so Claude Code saw its window still full and compacted again on
+  the next turn, each time with an "Outer history changed" notice. Every compaction now
+  also runs the CLI's own `/compact`, as a typed `/compact` already did.
+
 ## 0.6.2 — 2026-12-19
 
 GPT and Gemini rows work again in Claude Code 2.1.353
