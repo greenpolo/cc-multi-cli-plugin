@@ -4,6 +4,38 @@ Entries record changes when they were made, including superseded decisions.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 [README.md](README.md) for current capabilities.
 
+## 0.6.3 — 2026-12-21
+
+Gemini tool rows show live, setup checks every provider, and compaction no longer loops on Gemini and Grok
+
+- **Gemini's tool rows show while they run.** When Gemini (Antigravity) works as the
+  main agent or a worker, each tool row now appears the moment Gemini starts the tool,
+  with Claude Code's running dot, and fills in when the tool ends, as Claude's own rows
+  do. Before, a row appeared only once its tool had finished, so a long command or a
+  stretch of tools showed nothing for a while and then several rows at once. A command
+  Gemini leaves running in the background shows as running in the background, and its
+  result arrives in a row of its own when it ends.
+- **`/multi-core:setup` now checks that Multi works.** With no arguments it connects every
+  provider as a session start does and prints one line each: ready with its model count,
+  plugin not installed, or the next step (sign in, install the CLI) with the reason. It
+  says when Multi itself could not start. Choosing `/model` rows moved behind
+  `--models`, as before.
+- **`/multi-core:login` covers every provider.** With no provider it shows the same list.
+  OpenAI still signs in from Claude Code; Antigravity, Grok Build and Zen name the exact
+  step to run in your own terminal.
+- **One provider's failure no longer turns Multi off.** An error while connecting a
+  provider (a missing CLI, a signed-out account, a broken file of its own) used to end the
+  gateway for every provider. Now that provider's rows are left out and the session names
+  the reason.
+- **A session where Multi could not start says so until it ends.** The reason stays in the
+  status line instead of a toast that vanished in seconds, so `/model` rows that show "Not
+  available" have an explanation on screen.
+- **Gemini and Grok sessions no longer compact on every turn.** Claude Code's automatic
+  compaction shrank only Claude's copy of the conversation; agy and grok kept their full
+  context and reported it, so Claude Code saw its window still full and compacted again on
+  the next turn, each time with an "Outer history changed" notice. Every compaction now
+  also runs the CLI's own `/compact`, as a typed `/compact` already did.
+
 ## 0.6.2 — 2026-12-19
 
 GPT and Gemini rows work again in Claude Code 2.1.353

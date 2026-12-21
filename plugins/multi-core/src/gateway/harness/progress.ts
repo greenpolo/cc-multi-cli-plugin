@@ -1,5 +1,5 @@
 import { displayLine } from '../mod/bridge.ts';
-import type { DerivedMirror, DisplayToolUse, NativeRow } from '../mod/display-rows.ts';
+import type { DerivedMirror, DisplayToolUse, NativeRow, NativeStart } from '../mod/display-rows.ts';
 
 export type NativeActionKind = 'read' | 'search' | 'edit' | 'shell' | 'other';
 /**
@@ -10,7 +10,15 @@ export type NativeActionKind = 'read' | 'search' | 'edit' | 'shell' | 'other';
  */
 export type NativeObservation =
   | { type: 'toolset'; tools: readonly string[] }
-  | { type: 'started'; id: string; kind: NativeActionKind; tool: string; description: string }
+  | {
+      type: 'started';
+      id: string;
+      kind: NativeActionKind;
+      tool: string;
+      description: string;
+      /** Set when the harness asks for the row at once: the gateway may open it now. */
+      row?: NativeStart;
+    }
   | {
       type: 'completed';
       id: string;
@@ -21,7 +29,10 @@ export type NativeObservation =
       unconfirmed?: boolean;
       row: NativeRow;
     };
-/** Returns the display row the gateway issued for a completion, if any. */
+/**
+ * Returns the display row the gateway issued, if any: for a start that asks for its
+ * row (`row` set), or for a completion whose action has no row yet.
+ */
 export type NativeProgressObserver = (observation: NativeObservation) => DisplayToolUse | undefined;
 
 /** A started native action: its kind, the native tool name and its native parameters. */
@@ -125,6 +136,13 @@ export class NativeActionSummary {
 type Tracked = NativeAction & { done: boolean };
 
 /**
+ * `live`: the harness reports an action's whole input when it starts, so its row opens
+ * then and shows while the action runs, as a Claude tool's does; otherwise each row is
+ * written when its action finishes.
+ */
+export type TrackerOptions = { live?: boolean };
+
+/**
  * Pairs a harness's native action starts and completions. Each completion is
  * reported to the gateway's observer, and a display row the gateway issues for
  * it goes to `row`, the reply being written. The transcript summary is kept too.
@@ -135,15 +153,18 @@ export class NativeActionTracker {
   private readonly summary: NativeActionSummary;
   private readonly observe: NativeProgressObserver | undefined;
   private readonly row: ((block: DisplayToolUse) => void) | undefined;
+  private readonly live: boolean;
 
   constructor(
     tag: string,
     observe?: NativeProgressObserver,
     row?: (block: DisplayToolUse) => void,
+    options: TrackerOptions = {},
   ) {
     this.summary = new NativeActionSummary(tag);
     this.observe = observe;
     this.row = row;
+    this.live = options.live === true;
   }
 
   has(id: string) {
@@ -167,7 +188,17 @@ export class NativeActionTracker {
     }
     const description = displayLine(action.description) || action.tool || action.kind;
     this.actions.set(id, { ...action, description, done: false });
-    this.observe?.({ type: 'started', id, kind: action.kind, tool: action.tool, description });
+    const block = this.observe?.({
+      type: 'started',
+      id,
+      kind: action.kind,
+      tool: action.tool,
+      description,
+      ...(this.live ? { row: { tool: action.tool, input: action.input } } : {}),
+    });
+    if (block) {
+      this.row?.(block);
+    }
   }
 
   /**

@@ -94,13 +94,21 @@ selectable.
 | Grok Build | `grok login` | The official Grok Build (formerly Cursor) login |
 
 Every login belongs to the provider; Multi reads it and finds `codex`, `agy` and `grok` on
-your `PATH`. Run Zen's and Grok's sign-in in your own terminal. A session names each
-enabled provider that brought no models, and the command to fix it, when it starts. After
-signing in, start a new session so the provider's models and workers are discovered.
+your `PATH`. Run Antigravity's, Zen's and Grok's sign-in in your own terminal. A session
+names each enabled provider that brought no models, and the command to fix it, when it
+starts. `/multi-core:setup` (or `/multi-core:login` with no provider) checks every provider
+the same way at any time, and says when Multi itself could not start. After signing in,
+start a new session so the provider's models and workers are discovered.
+
+A provider that fails to connect never stops the others: its rows are left out and the
+session names the reason. If Multi itself cannot start, the session runs as plain Claude
+and its status line says why until the session ends; `/model` rows a previous session
+wrote then show "Not available".
 
 ## Update
 
-Use Claude's normal marketplace and plugin update commands, then `/reload-plugins`.
+Use Claude's normal marketplace and plugin update commands, then `/reload-plugins`, and
+run `/multi-core:setup` to check that every provider is ready.
 
 ## Uninstall
 
@@ -114,11 +122,15 @@ the provider and core plugins through `/plugin` and start a new session.
 1. Check Node, Claude Code, the platform, and the requested providers.
 2. Install the selected plugins at user scope through Claude's plugin manager, then
    `/reload-plugins`.
-3. Ask which external models to show in `/model` (curated defaults; full IDs are in the
-   provider docs) and run `/multi-core:setup --models` if the human wants a change.
+3. Run `/multi-core:setup` (its script, `plugins/multi-core/src/setup.ts`, with no
+   arguments) and report its lines as they are. Do not report success while it names a
+   step or says Multi could not start.
 4. Hand browser sign-in to the human. Have the human enter Zen keys in a separate
-   terminal. Never accept credentials in chat or an agent tool session.
-5. Ask the human to check `/model`, and to start a new session once for Remote Control.
+   terminal. Never accept credentials in chat or an agent tool session. Run the check again.
+5. Ask which external models to show in `/model` (curated defaults; full IDs are in the
+   provider docs) and run `/multi-core:setup --models` if the human wants a change.
+6. Ask the human to start a new session and check `/model`; that session also turns on
+   Remote Control.
 
 ## Run from a checkout
 

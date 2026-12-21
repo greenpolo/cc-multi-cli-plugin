@@ -78,9 +78,9 @@ file, so you approve or revise it as you would Claude's. Approving leaves Plan a
 builds the plan; feedback reaches grok as your next message, still in Plan. grok's plan
 copy stays in Multi's own folder, not in your `~/.cursor/plans`.
 
-`/compact` typed by you writes Claude's summary and then runs grok's own `/compact` with
-your instructions, so both sides shrink. Claude Code's automatic compaction writes only
-Claude's summary; grok compacts itself when it needs to.
+Every compaction, a `/compact` you type or Claude Code's automatic one, writes Claude's
+summary and then runs grok's own `/compact` with any instructions you typed, so both sides
+shrink and Claude Code does not compact again on the next turn.
 
 A custom agent type runs with its body as grok's system prompt, as a Claude subagent runs
 on its type's body; a built-in type keeps grok's own prompt.
