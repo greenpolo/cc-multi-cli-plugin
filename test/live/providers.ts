@@ -19,7 +19,6 @@ export async function liveProviders(
     const connected = await adapter.connect({
       cwd: process.cwd(),
       env: process.env,
-      explicit: true,
       harnessSettings: async () => ({}),
     });
     if (!connected) {
