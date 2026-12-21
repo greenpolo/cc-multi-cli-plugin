@@ -154,8 +154,8 @@ try {
           'Your task is to create a detailed summary of the conversation so far. Use no tools. Put the summary inside <summary></summary> tags.\n\nAdditional Instructions:\nKeep the version number.',
       },
     ],
-    // A /compact the user typed (trigger "manual"): agy compacts its own context too.
-    { permissionMode: 'auto', cwd, tools: [], compaction: randomUUID(), nativeCompaction: true },
+    // A compaction turn: agy compacts its own context too.
+    { permissionMode: 'auto', cwd, tools: [], compaction: randomUUID() },
   );
   assert.match(text(summary), /summary/i, 'The compaction turn returned no summary');
   const logs = path.join(antigravityBrainDirectory(), conversation, '.system_generated', 'logs');

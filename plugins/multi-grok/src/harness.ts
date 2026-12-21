@@ -212,7 +212,7 @@ export class GrokHarness extends CliHarness<GrokSaved, GrokSelection> {
         signal,
         'Grok native run',
       );
-      if (turn.context.nativeCompaction) {
+      if (turn.context.compaction !== undefined) {
         outcome = await compactNatively(agent, signal, outcome, compactInstructions(turn.body));
       }
       const reply = await this.settle({
@@ -312,10 +312,10 @@ export class GrokHarness extends CliHarness<GrokSaved, GrokSelection> {
 }
 
 /**
- * On a `/compact` the user typed: Claude's summary is written, then grok compacts its own
- * context with its own `/compact` and the user's instructions, so both sides shrink, each
- * its own way. Claude's automatic compaction never runs it (it fires on Claude's timing,
- * when grok's cache may be cold). A failed `/compact` never fails Claude's; the turn
+ * On every compaction, typed or automatic: Claude's summary is written, then grok compacts
+ * its own context with its own `/compact` and any instructions the user typed, so both
+ * sides shrink, each its own way, and Claude Code does not compact again on the next turn
+ * over a context only grok still holds. A failed `/compact` never fails Claude's; the turn
  * reports what both consumed.
  */
 async function compactNatively(

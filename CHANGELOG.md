@@ -28,6 +28,11 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 - **A session where Multi could not start says so until it ends.** The reason stays in the
   status line instead of a toast that vanished in seconds, so `/model` rows that show "Not
   available" have an explanation on screen.
+- **Gemini and Grok sessions no longer compact on every turn.** Claude Code's automatic
+  compaction shrank only Claude's copy of the conversation; agy and grok kept their full
+  context and reported it, so Claude Code saw its window still full and compacted again on
+  the next turn, each time with an "Outer history changed" notice. Every compaction now
+  also runs the CLI's own `/compact`, as a typed `/compact` already did.
 
 ## 0.6.2 — 2026-12-19
 

@@ -138,13 +138,12 @@ try {
         'Your task is to create a detailed summary of the conversation so far. Use no tools. Put the summary inside <summary></summary> tags.\n\nAdditional Instructions:\nKeep the file name.',
     },
   ];
-  // A /compact the user typed (trigger "manual"): grok compacts its own context too.
+  // A compaction turn: grok compacts its own context too.
   const summary = await turn(scope, compacted, {
     permissionMode: 'auto',
     cwd,
     tools: [],
     compaction: randomUUID(),
-    nativeCompaction: true,
   });
   assert.match(text(summary), /README/i, 'The compaction summary lost the file name');
   const after = await turn(
