@@ -7,7 +7,7 @@ import {
   loadProviders,
 } from '../gateway/providers/adapter.ts';
 import { readHarnessSettings } from '../gateway/providers/harness-settings.ts';
-import { successorOf } from '../gateway/providers/provider.ts';
+import { type ProviderManifest, successorOf } from '../gateway/providers/provider.ts';
 import type { LaunchSettings } from './picker.ts';
 
 /** The connected providers by name, in display order. */
@@ -37,28 +37,59 @@ export interface CallerSettings {
   settings?: LaunchSettings;
 }
 
+/** The connected providers, and why each enabled provider that failed to connect did. */
+export interface Connection {
+  providers: ConnectedProviders;
+  failures: Readonly<Record<string, string>>;
+}
+
+/**
+ * The Multi provider plugins enabled here are the providers a session connects. With
+ * none (a checkout loaded with `--plugin-dir`), every provider with a login connects.
+ */
+export function enableInstalledProviders(providers: readonly string[] | undefined) {
+  if (!providers?.length || process.env.MULTI_ENABLED_PROVIDERS !== undefined) {
+    return;
+  }
+  process.env.MULTI_ENABLED_PROVIDERS = providers.join(',');
+  // Antigravity's permission hook is global to the machine, so it runs only when enabled.
+  if (providers.includes('antigravity')) {
+    process.env.MULTI_ANTIGRAVITY = '1';
+  }
+}
+
+const reasonOf = (error: unknown) =>
+  (error instanceof Error ? error.message : String(error)).split('\n', 1)[0];
+
 /**
  * Connect every enabled provider at once: the probes are independent, and one model
- * listing alone can take 15 s.
+ * listing alone can take 15 s. A provider that fails to connect (its CLI missing or signed
+ * out, a broken file of its own) brings no models and never stops the others or the gateway.
  */
 export async function connectProviders(
   loaded: readonly LoadedProvider[],
   caller: CallerSettings,
-): Promise<ConnectedProviders> {
+): Promise<Connection> {
   const selected = enabledProviders();
   const unknown = selected?.find((name) => !loaded.some(({ manifest }) => manifest.name === name));
   if (unknown !== undefined) {
     throw new Error(`Unknown Multi provider: ${unknown}`);
   }
   const enabled = loaded.filter(({ manifest }) => selected?.includes(manifest.name) ?? true);
+  const failures: Record<string, string> = {};
   const connected = await Promise.all(
     enabled.map(({ manifest, adapter }) =>
-      adapter.connect({
-        cwd: process.cwd(),
-        env: process.env,
-        explicit: selected?.includes(manifest.name) ?? false,
-        harnessSettings: (cwd) => readHarnessSettings(cwd, caller.args, caller.settings ?? {}),
-      }),
+      adapter
+        .connect({
+          cwd: process.cwd(),
+          env: process.env,
+          harnessSettings: (cwd) => readHarnessSettings(cwd, caller.args, caller.settings ?? {}),
+        })
+        .catch((error: unknown) => {
+          failures[manifest.name] = reasonOf(error);
+          process.stderr.write(`Multi: ${manifest.label} is unavailable: ${reasonOf(error)}\n`);
+          return undefined;
+        }),
     ),
   );
   const providers: Record<string, ConnectedProvider> = {};
@@ -67,7 +98,13 @@ export async function connectProviders(
       providers[enabled[index].manifest.name] = provider;
     }
   }
-  return providers;
+  return { providers, failures };
+}
+
+/** An enabled provider that brought no models, and the reason when one is known. */
+export interface MissingProvider {
+  manifest: ProviderManifest;
+  reason?: string;
 }
 
 /**
@@ -76,13 +113,19 @@ export async function connectProviders(
  */
 export function providersWithoutModels(
   loaded: readonly LoadedProvider[],
-  providers: ConnectedProviders,
-) {
+  { providers, failures }: Connection,
+): MissingProvider[] {
   const selected = enabledProviders();
   return loaded
     .filter(({ manifest }) => selected?.includes(manifest.name))
     .filter(({ manifest }) => !providers[manifest.name]?.rows(false).length)
-    .map(({ manifest }) => manifest);
+    .map(({ manifest }) => ({ manifest, reason: failures[manifest.name] }));
+}
+
+/** What the user does next for a provider with no models: its own step, else the reason. */
+export function nextStep({ manifest, reason }: MissingProvider): string {
+  const step = manifest.signIn ?? 'see its docs';
+  return reason ? `${step} (${reason})` : step;
 }
 
 /** Every native harness releases its locks and child processes before the gateway exits. */

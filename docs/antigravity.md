@@ -19,7 +19,7 @@ and does not read provider tokens or call Antigravity model endpoints.
 
 The picker reads the models advertised by `agy`. By default it lists one row per
 model (for example Gemini 4 Neon, Carbon and Hydrogen, Claude Opus 5.5 and Sonnet 5.5);
-agy's Orchestrator presets appear with the full catalog (`/multi-core:setup all`).
+agy's Orchestrator presets appear with the full catalog (`/multi-core:setup --models all`).
 
 | Picker entry | Route |
 | --- | --- |

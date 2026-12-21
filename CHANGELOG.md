@@ -13,6 +13,21 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
   stretch of tools showed nothing for a while and then several rows at once. A command
   Gemini leaves running in the background shows as running in the background, and its
   result arrives in a row of its own when it ends.
+- **`/multi-core:setup` now checks that Multi works.** With no arguments it connects every
+  provider as a session start does and prints one line each: ready with its model count,
+  plugin not installed, or the next step (sign in, install the CLI) with the reason. It
+  says when Multi itself could not start. Choosing `/model` rows moved behind
+  `--models`, as before.
+- **`/multi-core:login` covers every provider.** With no provider it shows the same list.
+  OpenAI still signs in from Claude Code; Antigravity, Grok Build and Zen name the exact
+  step to run in your own terminal.
+- **One provider's failure no longer turns Multi off.** An error while connecting a
+  provider (a missing CLI, a signed-out account, a broken file of its own) used to end the
+  gateway for every provider. Now that provider's rows are left out and the session names
+  the reason.
+- **A session where Multi could not start says so until it ends.** The reason stays in the
+  status line instead of a toast that vanished in seconds, so `/model` rows that show "Not
+  available" have an explanation on screen.
 
 ## 0.6.2 — 2026-12-19
 

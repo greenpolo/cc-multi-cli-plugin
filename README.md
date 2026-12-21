@@ -44,8 +44,9 @@ In Claude Code, add the marketplace and install the providers you want:
 ```
 
 Install any subset; each provider pulls in the shared `multi-core` plugin. Multi starts in
-that same session: there is no separate command or setup step. Sign in to the providers you
-installed with `/multi-core:login <provider>`:
+that same session: there is no launch command. Run `/multi-core:setup` to check it: it lists
+each provider as ready or names its next step. Sign in as the table says (`/multi-core:login`
+with no provider shows the same list), then start a new session so the models appear:
 
 ### Providers
 

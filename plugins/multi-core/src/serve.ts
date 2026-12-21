@@ -5,7 +5,6 @@
 // that started it is gone, or when it is killed.
 
 import { loadProviders } from './gateway/providers/adapter.ts';
-import type { ProviderManifest } from './gateway/providers/provider.ts';
 import {
   recordNode,
   retireLauncher,
@@ -21,6 +20,9 @@ import { handshake, savedModels } from './launch/handshake.ts';
 import {
   type CallerSettings,
   connectProviders,
+  enableInstalledProviders,
+  type MissingProvider,
+  nextStep,
   providersWithoutModels,
 } from './launch/providers.ts';
 
@@ -46,21 +48,6 @@ function useOwnEnvironment() {
     }
   }
   Object.assign(process.env, own);
-}
-
-/**
- * The Multi provider plugins enabled here are the providers this session connects. With
- * none (a checkout loaded with `--plugin-dir`), every provider with a login connects.
- */
-function enableInstalledProviders(providers: string[] | undefined) {
-  if (!providers?.length || process.env.MULTI_ENABLED_PROVIDERS !== undefined) {
-    return;
-  }
-  process.env.MULTI_ENABLED_PROVIDERS = providers.join(',');
-  // Antigravity's permission hook is global to the machine, so it runs only when enabled.
-  if (providers.includes('antigravity')) {
-    process.env.MULTI_ANTIGRAVITY = '1';
-  }
 }
 
 async function main() {
@@ -89,8 +76,9 @@ async function main() {
         return false;
       })
     : false;
-  const providers = await loaded.then((all) => connectProviders(all, caller));
-  const missing = providersWithoutModels(await loaded, providers);
+  const connection = await loaded.then((all) => connectProviders(all, caller));
+  const { providers } = connection;
+  const missing = providersWithoutModels(await loaded, connection);
   // The front door serves only a certificate this Claude read at its own start.
   const trusted = frontDoor ? await trustedCertificate(trustedAtStart) : undefined;
   let gateway: OpenGateway | undefined;
@@ -125,11 +113,13 @@ function noticeOf(
   retired: boolean,
   untrusted: boolean,
   installedNow: boolean,
-  missing: readonly ProviderManifest[],
+  missing: readonly MissingProvider[],
 ) {
-  const named = missing.map(({ label, signIn }) => (signIn ? `${label} (${signIn})` : label));
+  const named = missing.map((provider) => `${provider.manifest.label}: ${nextStep(provider)}`);
   const parts = named.length
-    ? [`Multi has no models from ${named.join(', ')}; start a new session after.`]
+    ? [
+        `Multi has no models from ${named.join('; ')}. Then start a new session, or run /multi-core:setup to check.`,
+      ]
     : [];
   if (untrusted) {
     parts.push(installedNow ? INSTALLED : UNTRUSTED);

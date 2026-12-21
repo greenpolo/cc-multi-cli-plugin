@@ -5,12 +5,7 @@ import { resolveExecutable } from '../../multi-core/src/kit/util.ts';
 import { GROK_TOOLS } from './acp.ts';
 import { GrokHarness } from './harness.ts';
 import { prepareGrokHome } from './home.ts';
-import {
-  discoverGrokModels,
-  type GrokModel,
-  grokDefaultWorkerModel,
-  grokPickerOptions,
-} from './models.ts';
+import { discoverGrokModels, grokDefaultWorkerModel, grokPickerOptions } from './models.ts';
 import { grokPermissionPolicy } from './permissions.ts';
 import { grokUsageReader } from './usage-adapter.ts';
 
@@ -24,19 +19,10 @@ const grokHome = () => {
 };
 
 const adapter: ProviderAdapter = {
-  async connect({ env, explicit, harnessSettings }) {
-    let models: GrokModel[] = [];
-    try {
-      resolveExecutable('grok');
-      models = await discoverGrokModels({ env, home: await grokHome() });
-    } catch (error) {
-      // Silent when the plugin is merely present: only an enabled provider reports.
-      if (explicit) {
-        console.error(
-          `Grok choices unavailable: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
-    }
+  async connect({ env, harnessSettings }) {
+    // A missing or signed-out grok throws: core names it and connects the other providers.
+    resolveExecutable('grok');
+    const models = await discoverGrokModels({ env, home: await grokHome() });
     if (!models.length) {
       return undefined;
     }
