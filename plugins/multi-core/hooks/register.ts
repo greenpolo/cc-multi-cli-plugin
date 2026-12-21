@@ -72,7 +72,7 @@ export const register: Register = (on, options) => {
   // display row is answered here; other calls continue through the engine.
   on('tool.call', async ($, event, next) => {
     if (isDisplayTool(event.tool)) {
-      return callDisplayRow(rowsClient($), event);
+      return callDisplayRow(rowsClient($), event, next.signal);
     }
     return next(event);
   });

@@ -172,9 +172,26 @@ per provider, so the pane shows context, consumption, and cache reads side by si
 row inside a session's or subagent's view exists only for a tool_use block in that
 transcript; `ToolProgress` carries only the background-hint pill, and an
 `AbovePrompt` band draws a worker's actions in the parent session instead of the
-worker's. So each finished native action becomes a tool_use block in the
+worker's. So each native action becomes a tool_use block in the
 harness's own reply, and the row anchors where the action ran: the `/model`
 harness session, or the Agent-tool worker's transcript (ctrl+o).
+
+**Live rows.** A harness that reports an action's whole input when it starts (agy:
+each tool step's first update is `ACTIVE` with its full `parameters`, then `DONE` with
+its `output`) asks for its rows then (`NativeActionTracker`'s `live` option). The
+gateway opens the row at the start (`RunRows`, `DisplayRows.open`), so Claude Code
+shows it running, as it shows its own tools, and the mod's `tool.call` holds the
+row's call on `POST /multi/mod/display` with `wait` (25 s per held request, asked
+again while the action runs; a fetch, not a `$.clock` wait, so outside the hook's
+own-time budget) until the action ends and `DisplayRows.settle` gives it its output.
+What only the result tells (a failure, an unconfirmed end, fields derived from the
+result) comes back with that answer and is merged over the row's input when it
+draws. While a row runs, the run asks nothing of Claude Code, so the 10 s wait for
+its next request starts only once every row has ended. A row the run moves past while
+its action still runs (a background command) is answered as running in the
+background, and the action's end writes a row of its own; a row still open when the
+run ends is settled unconfirmed. Grok Build's rows are still written as each action
+finishes.
 
 **Exact native tools.** A row is named after the harness's real tool, as the
 harness reports it: the toolset `agy` announces in its `init` event
@@ -272,7 +289,8 @@ is denied with a reason that says so. OpenAI and Zen workers run Claude's own to
 and are untouched.
 
 **Step by step.** A native run reaches Claude Code as Claude's own turn does: text
-streams as the harness writes it, each finished action's row appears as it finishes
+streams as the harness writes it, each action's row appears as it starts (live rows)
+or finishes
 (the engine runs a tool as soon as its block ends, mid-stream), and the run is cut
 into one reply per step (`server/steps.ts`). A step ends with `stop_reason: tool_use`
 after its rows once visible content follows them; rows back to back share a step,
