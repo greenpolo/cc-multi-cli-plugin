@@ -19,7 +19,7 @@ and does not read provider tokens or call Antigravity model endpoints.
 
 The picker reads the models advertised by `agy`. By default it lists one row per
 model (for example Gemini 4 Neon, Carbon and Hydrogen, Claude Opus 5.5 and Sonnet 5.5);
-agy's Orchestrator presets appear with the full catalog (`/multi-core:setup all`).
+agy's Orchestrator presets appear with the full catalog (`/multi-core:setup --models all`).
 
 | Picker entry | Route |
 | --- | --- |
@@ -107,12 +107,13 @@ agy runs in its stream-json input mode (`--input-format stream-json`), started t
 time a conversation (the `/model` session or a worker) uses Gemini and kept running. Each
 Claude turn is one line on its input, so agy's slash commands such as `/plan` and
 `/compact` can be sent on any turn; a resumed `agy -p --conversation` expands them only on
-a conversation's first prompt (agy 1.5.22). A `/compact` the user types runs Claude's own
-summary turn with tools off, then agy's own `/compact` (with the user's instructions) on
-the same agy, so both contexts shrink, each its own way; a failed `/compact` never fails
-Claude's compaction. Claude's automatic compaction runs only Claude's summary turn: it
-fires on Claude's timing, when Gemini's prompt cache may long be cold, so a native
-compaction then would be paid at full price. agy
+a conversation's first prompt (agy 1.5.22). Every compaction, a `/compact` the user types
+or Claude Code's automatic one, runs Claude's own summary turn with tools off, then agy's
+own `/compact` (with any instructions the user typed) on the same agy, so both contexts
+shrink, each its own way; a failed `/compact` never fails Claude's compaction. Claude Code
+reads the window's fill from agy's reported context, so an agy left uncompacted would
+keep it full and Claude Code would compact again on every turn. The summary turn has just
+read agy's whole context, so agy's cache is warm for its `/compact`. agy
 announces itself (`init`) once per process.
 
 ## Plan mode

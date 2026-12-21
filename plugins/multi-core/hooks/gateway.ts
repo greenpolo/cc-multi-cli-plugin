@@ -169,10 +169,10 @@ async function send<T extends GatewayResponse>(
     // A late failure of a fetch that lost the race to its deadline is not reported.
     fetched.catch(() => undefined);
     const timeoutMs = options.timeoutMs ?? defaultTimeoutMs;
-    const result =
-      timeoutMs > 0
-        ? await Promise.race([fetched, deadline(wire, timeoutMs, waiting.signal)])
-        : await fetched;
+    const result = await Promise.race([
+      fetched,
+      timeoutMs > 0 ? deadline(wire, timeoutMs, waiting.signal) : ended(waiting.signal),
+    ]);
     const issued = result.headers?.[keyHeader];
     if (sessionId && issued && issued !== key) {
       await rememberKey(wire, sessionId, issued);
@@ -184,6 +184,15 @@ async function send<T extends GatewayResponse>(
     options.signal?.removeEventListener('abort', cancel);
     waiting.abort();
   }
+}
+
+/** Rejects once the caller's signal ends a wait that has no deadline of its own. */
+function ended(signal: AbortSignal): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(new Error('gateway request ended')), {
+      once: true,
+    });
+  });
 }
 
 async function deadline(wire: Wire, ms: number, signal: AbortSignal): Promise<never> {

@@ -72,7 +72,7 @@ export const register: Register = (on, options) => {
   // display row is answered here; other calls continue through the engine.
   on('tool.call', async ($, event, next) => {
     if (isDisplayTool(event.tool)) {
-      return callDisplayRow(rowsClient($), event);
+      return callDisplayRow(rowsClient($), event, next.signal);
     }
     return next(event);
   });
@@ -112,7 +112,8 @@ export const register: Register = (on, options) => {
  * started inside another Multi session) or left by a gateway this mod started before a hot
  * reload go back to the user's own first, so the new gateway never routes through a dead or
  * foreign one. Print and SDK runs (`claude -p`, the Agent SDK) are served only with
- * `MULTI_SERVE=1`. Any failure leaves plain Claude with a one-line notice.
+ * `MULTI_SERVE=1`. Any failure leaves plain Claude with a one-line notice that stays in the
+ * status line.
  */
 async function serveSession($: EngineInterface): Promise<void> {
   if (await $.env.get('MULTI_MOD_GATEWAY_URL')) {
@@ -148,13 +149,20 @@ async function serveSession($: EngineInterface): Promise<void> {
     await update($, servedGateway, () => handshake.env.MULTI_MOD_GATEWAY_URL ?? '');
     await update($, modKeys, () => ({}));
     await update($, policy, () => ({}));
+    $.ui.status(undefined);
     if (handshake.notice) {
       $.ui.toast(noticeText(handshake.notice));
     }
   } catch (error) {
     stopServed();
     await restoreSession($);
-    $.ui.toast(noticeText(`Multi is off in this session: ${failureReason(error)}`));
+    // A toast is gone in seconds; the status line stays, so Multi rows that answer
+    // "Not available" in /model have a reason on screen.
+    const off = noticeText(
+      `Multi is off in this session (/multi-core:setup checks why): ${failureReason(error)}`,
+    );
+    $.ui.toast(off);
+    $.ui.status(off);
   } finally {
     waiting.abort();
   }

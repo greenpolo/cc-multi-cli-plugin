@@ -3,7 +3,6 @@ import { resolveExecutable } from '../../multi-core/src/kit/util.ts';
 import { AntigravityHarness } from './harness.ts';
 import { ensureAntigravityHooks, installAntigravityHook } from './hooks.ts';
 import {
-  type AntigravityModel,
   antigravityDefaultRows,
   antigravityDefaultWorkerModel,
   antigravityPickerOptions,
@@ -16,20 +15,14 @@ import { antigravityUsageReader } from './usage-adapter.ts';
 
 const adapter: ProviderAdapter = {
   async connect({ env, harnessSettings }) {
-    let models: AntigravityModel[] = [];
-    // The permission hook is global to the machine, so the provider is opt-in: the installed
-    // command sets MULTI_ANTIGRAVITY=1 when its plugin is enabled, as does a launch by hand.
-    if (env.MULTI_ANTIGRAVITY === '1') {
-      try {
-        resolveExecutable('agy');
-        models = await discoverAntigravityModels();
-      } catch (error) {
-        // A missing or signed-out agy removes Antigravity rows; it never blocks other providers.
-        console.error(
-          `Antigravity choices unavailable: ${error instanceof Error ? error.message : String(error)}`,
-        );
-      }
+    // The permission hook is global to the machine, so the provider is opt-in: the session
+    // sets MULTI_ANTIGRAVITY=1 when its plugin is enabled, as does a launch by hand.
+    if (env.MULTI_ANTIGRAVITY !== '1') {
+      return undefined;
     }
+    // A missing or signed-out agy throws: core names it and connects the other providers.
+    resolveExecutable('agy');
+    const models = await discoverAntigravityModels();
     if (!models.length) {
       return undefined;
     }

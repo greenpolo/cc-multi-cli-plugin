@@ -139,6 +139,16 @@ export class StepRun {
   private failure: { error: unknown } | undefined;
   /** The step Claude Code's next request takes up, while the run waits parked. */
   private parkedStep: number | undefined;
+  /**
+   * Rows opened when their action started whose action has not ended: Claude Code
+   * waits on each for its result, so the run asks nothing of it meanwhile.
+   */
+  private readonly pendingRows = new Set<string>();
+  /**
+   * Called with a closed step's rows that still run when the run has moved on past
+   * them (a background command): their harness answers them now, so what follows shows.
+   */
+  onOverrun: ((rows: readonly string[]) => void) | undefined;
 
   constructor(scope: string, provider: string, request: string) {
     this.scope = scope;
@@ -231,6 +241,26 @@ export class StepRun {
    */
   post(text: string): boolean {
     return !this.settled && !this.signal.aborted && this.mailbox.post(text);
+  }
+
+  /** A row opened while its action runs: Claude Code holds its tool round until it settles. */
+  rowOpened(id: string) {
+    this.pendingRows.add(id);
+  }
+
+  /** A row's action ended: once none runs, Claude Code must ask for the next step in time. */
+  rowSettled(id: string) {
+    if (this.pendingRows.delete(id) && !this.pendingRows.size) {
+      this.awaitNext();
+    }
+  }
+
+  /** Lets the harness answer the rows of closed step `index` that still run. */
+  private overrun(index: number) {
+    const running = (this.steps[index]?.rows ?? []).filter((id) => this.pendingRows.has(id));
+    if (running.length) {
+      this.onOverrun?.(running);
+    }
   }
 
   /** The run's content events, from the harness. */
@@ -431,6 +461,7 @@ export class StepRun {
     if (this.current.closed) {
       // Claude Code is running that step's tools; what the run writes meanwhile is the next step's.
       this.steps.push({ blocks: [], rows: [], closed: false, final: false });
+      this.overrun(this.steps.length - 2);
     }
     const current = this.current;
     if (isAnswered(block)) {
@@ -528,13 +559,15 @@ export class StepRun {
     this.close(this.steps.length - 1);
     this.steps.push({ blocks: [], rows: [], closed: false, final: false });
     this.assign(index, this.steps.length - 1);
+    this.overrun(this.steps.length - 2);
     this.awaitNext();
   }
 
   /** The step just opened must be asked for in time, or the run stops. */
   private awaitNext() {
-    // While Claude Code runs a tool the run called, it asks for nothing; that is no stall.
-    const waiting = this.settled || this.calls.size > 0 || this.parked;
+    // While Claude Code runs a tool the run called, or waits on a row whose action still
+    // runs, it asks for nothing; that is no stall.
+    const waiting = this.settled || this.calls.size > 0 || this.pendingRows.size > 0 || this.parked;
     if (!waiting && ![...this.attachments].some((a) => a.step === this.steps.length - 1)) {
       clearTimeout(this.grace);
       this.grace = setTimeout(() => this.abort('No request continued the native run'), graceMs);

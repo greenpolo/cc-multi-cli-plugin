@@ -28,8 +28,6 @@ interface PickerRow {
 interface LaunchContext {
   cwd: string;
   env: NodeJS.ProcessEnv;
-  /** The session's plugin selection names this provider, rather than leaving it to default. */
-  explicit: boolean;
   /** The tool restrictions a native run in `cwd` takes from the user's Claude settings. */
   harnessSettings(cwd: string): Promise<WorkerPermissions>;
 }

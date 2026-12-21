@@ -320,10 +320,15 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
       signal.throwIfAborted();
       let streamed = '';
       let initSave: Promise<void> | undefined;
-      // Each finished tool step becomes a display row in this reply, named after
-      // agy's own tool; the terse summary is written when the run commits.
-      const actions = new NativeActionTracker(TAG, turn.observe, (block) =>
-        response.displayRow(block),
+      // Each tool step becomes a display row in this reply as it starts (agy reports a
+      // step's whole input then), named after agy's own tool; the row shows while the
+      // step runs and gets its output when it ends. The terse summary is written when
+      // the run commits.
+      const actions = new NativeActionTracker(
+        TAG,
+        turn.observe,
+        (block) => response.displayRow(block),
+        { live: true },
       );
       const calls = new HarnessModelCalls();
       const spec = processSpec(
@@ -387,7 +392,7 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
           ),
         );
         failed = outcome.result.status !== 'SUCCESS';
-        if (context.nativeCompaction) {
+        if (context.compaction !== undefined) {
           outcome = await this.compactNatively(agy, runPolicy, signal, outcome, {
             instructions: compactInstructions(body),
           });
@@ -552,10 +557,12 @@ export class AntigravityHarness extends CliHarness<Saved, AntigravityModel> {
   }
 
   /**
-   * On a `/compact` the user typed: Claude's summary is written, then agy compacts its own
-   * context with its own `/compact` and the user's instructions, so both sides shrink, each
-   * its own way. Claude's automatic compaction never runs it: it fires on Claude's timing,
-   * when agy's prompt cache may be cold. A failed /compact never fails Claude's.
+   * On every compaction, typed or automatic: Claude's summary is written, then agy compacts
+   * its own context with its own `/compact` and any instructions the user typed, so both
+   * sides shrink, each its own way. Without it agy keeps reporting its full context, and
+   * Claude Code, seeing its window still full, compacts again on every turn. The summary
+   * turn just read agy's whole context, so its cache is warm. A failed /compact never fails
+   * Claude's.
    *
    * agy's own `/compact` on the conversation, as its own turn with no tools. Its usage is
    * the conversation's new total, so the turn reports what both calls consumed.
