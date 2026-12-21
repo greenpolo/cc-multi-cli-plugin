@@ -5,37 +5,37 @@
   },
   "metadata": {
     "description": "Choose the model providers to use inside Claude Code.",
-    "version": "0.6.2"
+    "version": "0.6.3"
   },
   "plugins": [
     {
       "name": "multi-core",
       "source": "./",
-      "version": "0.6.2",
+      "version": "0.6.3",
       "description": "Shared Multi gateway, started inside each Claude Code session."
     },
     {
       "name": "multi-openai",
       "source": "./plugins/multi-openai",
-      "version": "0.6.2",
+      "version": "0.6.3",
       "description": "ChatGPT models through Codex login"
     },
     {
       "name": "multi-zen",
       "source": "./plugins/multi-zen",
-      "version": "0.6.2",
+      "version": "0.6.3",
       "description": "OpenCode Zen direct API models"
     },
     {
       "name": "multi-antigravity",
       "source": "./plugins/multi-antigravity",
-      "version": "0.6.2",
+      "version": "0.6.3",
       "description": "Official Antigravity CLI harness"
     },
     {
       "name": "multi-grok",
       "source": "./plugins/multi-grok",
-      "version": "0.6.2",
+      "version": "0.6.3",
       "description": "Official Grok Build CLI harness (Grok and the former Cursor)"
     }
   ]
