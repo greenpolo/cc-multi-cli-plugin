@@ -4,7 +4,9 @@ Entries record changes when they were made, including superseded decisions.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 [README.md](README.md) for current capabilities.
 
-## Unreleased
+## 0.6.3 — 2026-12-21
+
+Gemini tool rows show live, setup checks every provider, and compaction no longer loops on Gemini and Grok
 
 - **Gemini's tool rows show while they run.** When Gemini (Antigravity) works as the
   main agent or a worker, each tool row now appears the moment Gemini starts the tool,
