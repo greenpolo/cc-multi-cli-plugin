@@ -20,6 +20,9 @@ Gemini's questions show while a command runs, and unfinished tool rows no longer
   after a reload or a resume, and Grok's rows keep their edit previews (#110).
 - **An invalid message from the mod is answered with an error** instead of ending the
   gateway (#108).
+- **The line after an unfinished Gemini or Grok turn is written for you.** It now says the
+  last turn stopped before it finished and some actions may not have completed. Before, it
+  showed the instruction meant for the CLI, which still gets it.
 
 ## 0.6.3 — 2026-12-21
 
