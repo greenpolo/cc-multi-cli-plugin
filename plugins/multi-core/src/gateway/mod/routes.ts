@@ -70,7 +70,7 @@ export async function handleModRoute(
     switch (url.pathname) {
       case '/multi/mod/telemetry':
         if (req.method === 'POST') {
-          return handlePostRoute(req, res, url.pathname, parsed, context);
+          return await handlePostRoute(req, res, url.pathname, parsed, context);
         }
         method(req, 'GET');
         return reply(
@@ -97,7 +97,7 @@ export async function handleModRoute(
         if (req.method === 'GET') {
           return reply(res, rows?.catalog() ?? { revision: 0, names: [] });
         }
-        return displayRoute(req, res, url.pathname, parsed, rows);
+        return await displayRoute(req, res, url.pathname, parsed, rows);
       case '/multi/mod/display':
         return await displayRoute(req, res, url.pathname, parsed, rows);
       case '/multi/mod/models':

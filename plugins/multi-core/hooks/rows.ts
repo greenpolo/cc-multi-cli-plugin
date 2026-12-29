@@ -3,6 +3,7 @@ import { atom, read, update } from 'claude-code';
 import type { MultiCoreDisplayTools } from '../types/multi-core.d.ts';
 import { accepted, getJson, postJson, type Wire } from './gateway.ts';
 import {
+  backgroundBody,
   errorBody,
   headerSummary,
   record,
@@ -11,7 +12,7 @@ import {
   toolHeader,
   unconfirmedBody,
 } from './rows-view.ts';
-import { rememberBounded } from './state.ts';
+import { rememberBounded, withBounded } from './state.ts';
 
 /**
  * Native harness actions as Claude Code tool rows.
@@ -92,11 +93,23 @@ export type RowsClient = RowGateway & {
  */
 const inputs = new Map<string, Record<string, unknown>>();
 /**
- * What a row's result told of its input (a failure, an unconfirmed end, fields derived
- * from the result), by tool_use id: a row opened while its action ran was written
- * before its result, so its drawing merges these over the input.
+ * What a live row's result told of its input (a failure, an unconfirmed end, a background
+ * run), by tool_use id: such a row was written before its result, so its drawing merges
+ * these over the input.
  */
-const settled = new Map<string, Record<string, unknown>>();
+const settledRows = atom(
+  { plugin: 'multi-core', key: 'settledRows' } as const,
+  {} as Record<string, Record<string, unknown>>,
+);
+/**
+ * The last line of a stored result whose row did not simply finish. The transcript keeps
+ * it, so a resumed session (which has no `settledRows`) still draws the row as it ended.
+ * It is never shown.
+ */
+const endings = {
+  unconfirmed: '[multi-row: unconfirmed]',
+  background: '[multi-row: background]',
+} as const;
 
 export function isDisplayTool(tool: unknown): tool is string {
   return typeof tool === 'string' && tool.startsWith(prefix);
@@ -125,11 +138,11 @@ export const register = (on: On) => {
     }
     const written = record(event.props.input) ?? {};
     remember(event.props.tool_use_id, written);
-    const input = { ...written, ...settled.get(event.props.tool_use_id) };
+    const input = { ...written, ...(await read($, settledRows))[event.props.tool_use_id] };
     return toolHeader($.ui.resolve(event), {
       name: event.props.tool.slice(prefix.length),
       summary: headerSummary(input, await sessionCwd($)),
-      color: dotColor(event.props, input.failed === true, input.unconfirmed === true),
+      color: dotColor(event.props, input),
     });
   });
   on('ui.render', { component: 'ToolResult' }, async ($, event, next) => {
@@ -139,14 +152,17 @@ export const register = (on: On) => {
     const tags = $.ui.resolve(event);
     const input = {
       ...inputs.get(event.props.tool_use_id),
-      ...settled.get(event.props.tool_use_id),
+      ...(await read($, settledRows))[event.props.tool_use_id],
     };
-    const output = outputText(event.props.output);
+    const { output, ending } = storedResult(event.props.output);
     if (event.props.isErrored || input.failed === true) {
       return response(tags, errorBody(tags, output || 'failed'));
     }
-    if (input.unconfirmed === true) {
+    if (input.unconfirmed === true || ending === 'unconfirmed') {
       return response(tags, unconfirmedBody(tags, output));
+    }
+    if (input.background === true || ending === 'background') {
+      return response(tags, backgroundBody(tags, output));
     }
     const body = resultBody(tags, input, output, await sessionCwd($));
     if (body) {
@@ -169,6 +185,7 @@ export const register = (on: On) => {
 export async function callDisplayRow(
   client: RowGateway,
   event: { tool_use_id?: string },
+  keep: (change: (held: SettledRows) => SettledRows) => Promise<unknown>,
   signal?: AbortSignal,
 ) {
   const row = await settledRow(client, event, signal);
@@ -179,12 +196,41 @@ export async function callDisplayRow(
     return { deny: refusal };
   }
   remember(String(event.tool_use_id), event as Record<string, unknown>);
-  if (row.input) {
-    rememberBounded(settled, String(event.tool_use_id), row.input, maximumRemembered);
+  const { input } = row;
+  if (input) {
+    await keep((held) => withBounded(held, String(event.tool_use_id), input, maximumRemembered));
   }
-  return row.isError
-    ? { isError: true as const, result: row.output }
-    : { result: [{ type: 'text', text: row.output }] };
+  if (row.isError) {
+    return { isError: true as const, result: row.output };
+  }
+  const ending = endingOf(input);
+  return {
+    result: [
+      { type: 'text', text: row.output },
+      ...(ending ? [{ type: 'text', text: endings[ending] }] : []),
+    ],
+  };
+}
+
+type SettledRows = Record<string, Record<string, unknown>>;
+type Ending = keyof typeof endings;
+
+function endingOf(input: Record<string, unknown> | undefined): Ending | undefined {
+  if (input?.unconfirmed === true) {
+    return 'unconfirmed';
+  }
+  return input?.background === true ? 'background' : undefined;
+}
+
+/** A row's stored result: its shown text, and how the row ended when it did not finish. */
+function storedResult(stored: unknown): { output: string; ending?: Ending } {
+  const output = outputText(stored);
+  for (const ending of Object.keys(endings) as Ending[]) {
+    if (output.endsWith(endings[ending])) {
+      return { output: output.slice(0, -endings[ending].length).trimEnd(), ending };
+    }
+  }
+  return { output };
 }
 
 function remember(toolUseId: string, input: Record<string, unknown>) {
@@ -314,16 +360,15 @@ async function issuedRow(
   } satisfies Row;
 }
 
-/** The row's dot: red for a failure, grey while running or when never confirmed, else green. */
+/** The row's dot: red for a failure, grey while running or when it never finished, else green. */
 function dotColor(
   props: { isRunning: boolean; isErrored: boolean; isInterrupted: boolean },
-  failed: boolean,
-  unconfirmed: boolean,
+  input: Record<string, unknown>,
 ) {
-  if (props.isErrored || props.isInterrupted || failed) {
+  if (props.isErrored || props.isInterrupted || input.failed === true) {
     return 'error';
   }
-  return props.isRunning || unconfirmed ? 'inactive' : 'success';
+  return props.isRunning || endingOf(input) ? 'inactive' : 'success';
 }
 
 /** A row's stored result as text: the text blocks joined, reminders removed. */

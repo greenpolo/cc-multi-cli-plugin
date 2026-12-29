@@ -4,6 +4,21 @@ Entries record changes when they were made, including superseded decisions.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 [README.md](README.md) for current capabilities.
 
+## Unreleased
+
+Gemini's questions no longer hang, and unfinished tool rows no longer look finished
+
+- **A question Gemini asks no longer hangs the turn.** Since 0.6.3 Claude Code could wait
+  on Gemini's own `ask_question` row while that row waited for your answer. A row is now
+  let go as soon as Gemini calls a Claude Code tool, writes text or starts another tool,
+  so what follows shows at once (#109, #112).
+- **A tool left running in the background has a grey dot** and says it is still running,
+  instead of looking like a finished write or read (#111).
+- **Reloaded rows keep how they ended.** A row that never confirmed its end says so again
+  after a reload or a resume, and Grok's rows keep their edit previews (#110).
+- **An invalid message from the mod is answered with an error** instead of ending the
+  gateway (#108).
+
 ## 0.6.3 — 2026-12-21
 
 Gemini tool rows show live, setup checks every provider, and compaction no longer loops on Gemini and Grok

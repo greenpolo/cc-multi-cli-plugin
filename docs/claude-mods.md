@@ -184,11 +184,14 @@ shows it running, as it shows its own tools, and the mod's `tool.call` holds the
 row's call on `POST /multi/mod/display` with `wait` (25 s per held request, asked
 again while the action runs; a fetch, not a `$.clock` wait, so outside the hook's
 own-time budget) until the action ends and `DisplayRows.settle` gives it its output.
-What only the result tells (a failure, an unconfirmed end, fields derived from the
-result) comes back with that answer and is merged over the row's input when it
-draws. While a row runs, the run asks nothing of Claude Code, so the 10 s wait for
+What only the result tells (a failure, an unconfirmed end, a background run) comes back
+with that answer, is kept in `$.state` (`settledRows`) and is merged over the row's input
+when it draws; the stored result also ends with a hidden marker line, so a resumed
+session draws the result the same way. A row written once its action finished carries all
+of it in its input. While a row runs, the run asks nothing of Claude Code, so the 10 s wait for
 its next request starts only once every row has ended. A row the run moves past while
-its action still runs (a background command) is answered as running in the
+its action still runs (a background command, or agy's `ask_question` waiting on Claude
+Code's question box) is answered as running in the
 background, and the action's end writes a row of its own; a row still open when the
 run ends is settled unconfirmed. Grok Build's rows are still written as each action
 finishes.
