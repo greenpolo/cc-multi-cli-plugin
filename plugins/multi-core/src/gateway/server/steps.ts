@@ -563,8 +563,7 @@ export class StepRun {
 
   /**
    * Ends step `index` once no further call joins it: Claude Code can only run a finished
-   * reply. Rows still running there are let go, since one may itself wait on the call
-   * (agy's `ask_question` waits for Claude Code's AskUserQuestion).
+   * reply. Rows still running there are let go, or the call's answer would wait for them.
    */
   private settleCalls(index: number) {
     clearTimeout(this.settle);

@@ -29,8 +29,6 @@ declare module 'claude-code' {
       /** Spawns routed to a provider model, by agent type, until each one's start is reported. */
       routedSpawns: Record<string, number>;
       displayTools: MultiCoreDisplayTools;
-      /** What only a live row's result told of its input (`failed`, `unconfirmed`, `background`), by tool_use id. */
-      settledRows: Record<string, Record<string, unknown>>;
       /** The gateway's per-session mod key, by session id. Never logged or drawn. */
       modKeys: Record<string, string>;
       /** The URL of the gateway this process's mod started; empty when it started none. */

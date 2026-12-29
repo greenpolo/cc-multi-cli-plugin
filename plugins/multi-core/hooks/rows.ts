@@ -12,7 +12,7 @@ import {
   toolHeader,
   unconfirmedBody,
 } from './rows-view.ts';
-import { rememberBounded, withBounded } from './state.ts';
+import { rememberBounded } from './state.ts';
 
 /**
  * Native harness actions as Claude Code tool rows.
@@ -45,7 +45,7 @@ const refusal =
   'it is not a tool a model can call.';
 
 type On = Parameters<Register>[0];
-/** A row's answer: its result, with what only the result tells merged into its input. */
+/** A row's answer: its result, with what only the result tells of its input. */
 type Row = { output: string; isError: boolean; input?: Record<string, unknown> };
 /** How many held waits a row's call makes (25 s each at the gateway) before it gives up. */
 const maximumWaits = 2880;
@@ -93,18 +93,9 @@ export type RowsClient = RowGateway & {
  */
 const inputs = new Map<string, Record<string, unknown>>();
 /**
- * What a live row's result told of its input (a failure, an unconfirmed end, a background
- * run), by tool_use id: such a row was written before its result, so its drawing merges
- * these over the input.
- */
-const settledRows = atom(
-  { plugin: 'multi-core', key: 'settledRows' } as const,
-  {} as Record<string, Record<string, unknown>>,
-);
-/**
- * The last line of a stored result whose row did not simply finish. The transcript keeps
- * it, so a resumed session (which has no `settledRows`) still draws the row as it ended.
- * It is never shown.
+ * The last line of a stored result whose row did not simply finish: a live row's input was
+ * written before its action ended, so its result says how it did. The transcript keeps it,
+ * so a reloaded or resumed session draws the row the same way. It is never shown.
  */
 const endings = {
   unconfirmed: '[multi-row: unconfirmed]',
@@ -138,11 +129,10 @@ export const register = (on: On) => {
     }
     const written = record(event.props.input) ?? {};
     remember(event.props.tool_use_id, written);
-    const input = { ...written, ...(await read($, settledRows))[event.props.tool_use_id] };
     return toolHeader($.ui.resolve(event), {
       name: event.props.tool.slice(prefix.length),
-      summary: headerSummary(input, await sessionCwd($)),
-      color: dotColor(event.props, input),
+      summary: headerSummary(written, await sessionCwd($)),
+      color: dotColor(event.props, written),
     });
   });
   on('ui.render', { component: 'ToolResult' }, async ($, event, next) => {
@@ -150,18 +140,15 @@ export const register = (on: On) => {
       return next(event);
     }
     const tags = $.ui.resolve(event);
-    const input = {
-      ...inputs.get(event.props.tool_use_id),
-      ...(await read($, settledRows))[event.props.tool_use_id],
-    };
-    const { output, ending } = storedResult(event.props.output);
+    const input = inputs.get(event.props.tool_use_id) ?? {};
+    const { output, ending = endingOf(input) } = storedResult(event.props.output);
     if (event.props.isErrored || input.failed === true) {
       return response(tags, errorBody(tags, output || 'failed'));
     }
-    if (input.unconfirmed === true || ending === 'unconfirmed') {
+    if (ending === 'unconfirmed') {
       return response(tags, unconfirmedBody(tags, output));
     }
-    if (input.background === true || ending === 'background') {
+    if (ending === 'background') {
       return response(tags, backgroundBody(tags, output));
     }
     const body = resultBody(tags, input, output, await sessionCwd($));
@@ -185,7 +172,6 @@ export const register = (on: On) => {
 export async function callDisplayRow(
   client: RowGateway,
   event: { tool_use_id?: string },
-  keep: (change: (held: SettledRows) => SettledRows) => Promise<unknown>,
   signal?: AbortSignal,
 ) {
   const row = await settledRow(client, event, signal);
@@ -196,14 +182,10 @@ export async function callDisplayRow(
     return { deny: refusal };
   }
   remember(String(event.tool_use_id), event as Record<string, unknown>);
-  const { input } = row;
-  if (input) {
-    await keep((held) => withBounded(held, String(event.tool_use_id), input, maximumRemembered));
-  }
   if (row.isError) {
     return { isError: true as const, result: row.output };
   }
-  const ending = endingOf(input);
+  const ending = endingOf(row.input);
   return {
     result: [
       { type: 'text', text: row.output },
@@ -212,7 +194,6 @@ export async function callDisplayRow(
   };
 }
 
-type SettledRows = Record<string, Record<string, unknown>>;
 type Ending = keyof typeof endings;
 
 function endingOf(input: Record<string, unknown> | undefined): Ending | undefined {
@@ -360,15 +341,19 @@ async function issuedRow(
   } satisfies Row;
 }
 
-/** The row's dot: red for a failure, grey while running or when it never finished, else green. */
+/**
+ * The row's dot: red for a failure, grey while it runs (it has no `output` yet) or when it
+ * never finished, else green.
+ */
 function dotColor(
-  props: { isRunning: boolean; isErrored: boolean; isInterrupted: boolean },
+  props: { isRunning: boolean; isErrored: boolean; isInterrupted: boolean; output?: unknown },
   input: Record<string, unknown>,
 ) {
   if (props.isErrored || props.isInterrupted || input.failed === true) {
     return 'error';
   }
-  return props.isRunning || endingOf(input) ? 'inactive' : 'success';
+  const unfinished = props.output === undefined || storedResult(props.output).ending;
+  return props.isRunning || unfinished || endingOf(input) ? 'inactive' : 'success';
 }
 
 /** A row's stored result as text: the text blocks joined, reminders removed. */

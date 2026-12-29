@@ -46,11 +46,6 @@ const displayTools = atom(
   { registered: [] } as MultiCoreDisplayTools,
 );
 
-const settledRows = atom(
-  { plugin: 'multi-core', key: 'settledRows' } as const,
-  {} as Record<string, Record<string, unknown>>,
-);
-
 const rowsClient = ($: EngineInterface): RowsClient => ({
   wire: wire($),
   sessionId: () => $.session.id(),
@@ -77,12 +72,7 @@ export const register: Register = (on, options) => {
   // display row is answered here; other calls continue through the engine.
   on('tool.call', async ($, event, next) => {
     if (isDisplayTool(event.tool)) {
-      return callDisplayRow(
-        rowsClient($),
-        event,
-        (change) => update($, settledRows, change),
-        next.signal,
-      );
+      return callDisplayRow(rowsClient($), event, next.signal);
     }
     return next(event);
   });

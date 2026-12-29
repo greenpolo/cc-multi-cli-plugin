@@ -6,12 +6,14 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 
 ## Unreleased
 
-Gemini's questions no longer hang, and unfinished tool rows no longer look finished
+Gemini's questions show while a command runs, and unfinished tool rows no longer look finished
 
-- **A question Gemini asks no longer hangs the turn.** Since 0.6.3 Claude Code could wait
-  on Gemini's own `ask_question` row while that row waited for your answer. A row is now
-  let go as soon as Gemini calls a Claude Code tool, writes text or starts another tool,
-  so what follows shows at once (#109, #112).
+- **A question Gemini asks no longer waits behind a running tool.** Since 0.6.3 a question
+  asked while a command still ran appeared only once the command ended, and a tool that
+  itself waited on the question could have held the turn. A row is now let go as soon as
+  Gemini calls a Claude Code tool, writes text or starts another tool, so what follows
+  shows at once (#109, #112). agy itself holds back its later text until a running command
+  ends; Multi cannot change that.
 - **A tool left running in the background has a grey dot** and says it is still running,
   instead of looking like a finished write or read (#111).
 - **Reloaded rows keep how they ended.** A row that never confirmed its end says so again
