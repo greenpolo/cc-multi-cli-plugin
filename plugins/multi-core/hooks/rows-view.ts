@@ -8,7 +8,7 @@ import type { ElementTable, RenderElement } from 'claude-code';
  * and would draw a mirrored input the same way, so the header and the summary
  * results are built here, cell for cell after the built-ins as this build draws
  * them in the terminal: a `●` in the theme's `success` (or `error`) colour (`inactive`
- * for an action the native run never confirmed), the
+ * for an action the native run never confirmed or left running in the background), the
  * bold tool name, the argument in parentheses in the text colour, and under it
  * `  ⎿  ` in `inactive` with the result beside it. Only the name differs: the
  * native tool's (`view_file`), not the built-in's (`Read`).
@@ -370,6 +370,12 @@ export function unconfirmedBody(tags: Tags, output: string): RenderElement[] {
     ...shown.map((line) => tags.Text({ color: 'inactive', children: line })),
     ...more(tags, lines.length - shown.length),
   ];
+}
+
+/** An action the run left running in the background: not finished, so drawn in `inactive`. */
+export function backgroundBody(tags: Tags, output: string): RenderElement[] {
+  const lines = textLines(output.trim() || 'Still running in the background.');
+  return lines.map((line) => tags.Text({ color: 'inactive', children: line }));
 }
 
 export function record(value: unknown): Record<string, unknown> | undefined {

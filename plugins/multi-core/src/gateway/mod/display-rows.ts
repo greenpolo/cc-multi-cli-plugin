@@ -77,6 +77,7 @@ export type DerivedMirror = { kind?: MirroredKind; fields: Record<string, string
 /**
  * One finished native action, as a harness reports it. `unconfirmed` marks an
  * action whose completion never arrived: neither a success nor a failure.
+ * `background` marks one the run moved past while it still ran.
  */
 export type NativeRow = {
   tool: string;
@@ -84,6 +85,7 @@ export type NativeRow = {
   output: string;
   error: boolean;
   unconfirmed?: boolean;
+  background?: boolean;
   mirror?: DerivedMirror;
 };
 
@@ -97,8 +99,9 @@ export type DisplayToolUse = {
 /**
  * A row the gateway wrote. A row opened when its action started has no `output`
  * until the action settles; `extra` holds what only the result tells (a failure,
- * an unconfirmed end, fields derived from the result), which the mod merges into
- * the row's input when it draws the result.
+ * an unconfirmed end, a background run, fields derived from the result), which the
+ * mod merges into the row's input when it draws the result. A row written once its
+ * action finished carries those in its input too, which the transcript keeps.
  */
 type IssuedRow = {
   session: string;
@@ -445,6 +448,17 @@ function resultFields(tool: string, input: unknown, derived: DerivedMirror) {
   return fields;
 }
 
+/** What only a row's result tells, as fields of its input. */
+function resultInput(row: NativeRow): Record<string, unknown> {
+  const name = displayName(row.tool) ?? row.tool;
+  return {
+    ...(row.mirror ? resultFields(name, row.input, row.mirror) : {}),
+    ...(row.error ? { failed: true } : {}),
+    ...(row.unconfirmed && !row.error ? { unconfirmed: true } : {}),
+    ...(row.background && !row.error ? { background: true } : {}),
+  };
+}
+
 /** Native parameters, bounded: long strings and nested values are cut, never dropped silently. */
 function boundedInput(input: unknown): Record<string, unknown> {
   const record = inputRecord(input);
@@ -514,10 +528,12 @@ export class DisplayRows {
    */
   issue(scope: string, row: NativeRow): DisplayToolUse | undefined {
     const opened = this.open(scope, row);
-    if (opened) {
-      this.settle(opened.token, row);
+    if (!opened) {
+      return undefined;
     }
-    return opened?.block;
+    this.settle(opened.token, row);
+    const { block } = opened;
+    return { ...block, input: { ...block.input, ...resultInput(row) } };
   }
 
   /**
@@ -557,12 +573,7 @@ export class DisplayRows {
     if (!issued || issued.output !== undefined) {
       return;
     }
-    const name = displayName(row.tool) ?? row.tool;
-    const extra: Record<string, unknown> = {
-      ...(row.mirror ? resultFields(name, row.input, row.mirror) : {}),
-      ...(row.error ? { failed: true } : {}),
-      ...(row.unconfirmed && !row.error ? { unconfirmed: true } : {}),
-    };
+    const extra = resultInput(row);
     issued.output = bounded(row.output, maximumOutput);
     issued.isError = row.error;
     if (Object.keys(extra).length) {
@@ -980,7 +991,12 @@ export class RunRows {
   background(ids: readonly string[]) {
     for (const [action, open] of this.open) {
       if (ids.includes(open.id)) {
-        this.settle(action, open, { ...open.start, output: backgroundOutput, error: false });
+        this.settle(action, open, {
+          ...open.start,
+          output: backgroundOutput,
+          error: false,
+          background: true,
+        });
       }
     }
   }
