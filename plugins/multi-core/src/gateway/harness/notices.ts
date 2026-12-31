@@ -15,6 +15,7 @@ const hash = (value: unknown) =>
 
 const SYSTEM_REMINDER = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
 
+/** Told to the CLI, ahead of the prompt that follows an unfinished turn. */
 export function interruptedNotice(tag: string): string {
   return `[${tag}] The previous turn was interrupted. Report its state and do not repeat completed actions.`;
 }
@@ -38,7 +39,9 @@ export function writeNotices(
     response.text(`[${args.tag}] ${args.notice}\n`);
   }
   if (args.interrupted) {
-    response.text(`${interruptedNotice(args.tag)}\n`);
+    response.text(
+      `[${args.tag}] The last turn stopped before it finished, so some of its actions may not have completed.\n`,
+    );
   }
   if (args.rewound) {
     response.text(
