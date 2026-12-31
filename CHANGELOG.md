@@ -4,7 +4,7 @@ Entries record changes when they were made, including superseded decisions.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 [README.md](README.md) for current capabilities.
 
-## Unreleased
+## 0.6.4 — 2026-12-31
 
 Gemini's questions show while a command runs, and unfinished tool rows no longer look finished
 
