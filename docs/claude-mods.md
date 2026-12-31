@@ -184,9 +184,11 @@ shows it running, as it shows its own tools, and the mod's `tool.call` holds the
 row's call on `POST /multi/mod/display` with `wait` (25 s per held request, asked
 again while the action runs; a fetch, not a `$.clock` wait, so outside the hook's
 own-time budget) until the action ends and `DisplayRows.settle` gives it its output.
-What only the result tells (a failure, an unconfirmed end, fields derived from the
-result) comes back with that answer and is merged over the row's input when it
-draws. While a row runs, the run asks nothing of Claude Code, so the 10 s wait for
+A failure comes back as an error result; an unconfirmed end or a background run ends the
+stored result with a marker line that is never drawn, which the `ToolUse` hook (it is given
+the stored `output`) and the `ToolResult` hook both read, so a reloaded or resumed session
+draws the row the same way. A row written once its action finished carries what its result
+told in its input. While a row runs, the run asks nothing of Claude Code, so the 10 s wait for
 its next request starts only once every row has ended. A row the run moves past while
 its action still runs (a background command) is answered as running in the
 background, and the action's end writes a row of its own; a row still open when the

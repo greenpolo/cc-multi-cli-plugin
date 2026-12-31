@@ -255,9 +255,17 @@ export class StepRun {
     }
   }
 
-  /** Lets the harness answer the rows of closed step `index` that still run. */
-  private overrun(index: number) {
-    const running = (this.steps[index]?.rows ?? []).filter((id) => this.pendingRows.has(id));
+  /**
+   * Lets the harness answer the rows of closed steps that still run: Claude Code holds
+   * its next request until each is answered, so nothing after them could reach it.
+   */
+  private overrun() {
+    if (!this.pendingRows.size) {
+      return;
+    }
+    const running = this.steps
+      .filter((step) => step.closed)
+      .flatMap((step) => step.rows.filter((id) => this.pendingRows.has(id)));
     if (running.length) {
       this.onOverrun?.(running);
     }
@@ -461,7 +469,10 @@ export class StepRun {
     if (this.current.closed) {
       // Claude Code is running that step's tools; what the run writes meanwhile is the next step's.
       this.steps.push({ blocks: [], rows: [], closed: false, final: false });
-      this.overrun(this.steps.length - 2);
+    }
+    if (block.type !== 'text' || block.text.trim()) {
+      // Blank text shows nothing yet; its first visible delta moves the run on.
+      this.overrun();
     }
     const current = this.current;
     if (isAnswered(block)) {
@@ -493,6 +504,9 @@ export class StepRun {
       state.block.text += delta.text;
     } else if (delta.type === 'input_json_delta') {
       state.json += delta.partial_json;
+    }
+    if (delta.type === 'text_delta' && delta.text.trim()) {
+      this.overrun();
     }
     if (index === this.tentative) {
       if (delta.type === 'text_delta' && delta.text.trim()) {
@@ -547,10 +561,16 @@ export class StepRun {
     this.rowsQuiet.unref();
   }
 
-  /** Ends step `index` once no further call joins it: Claude Code can only run a finished reply. */
+  /**
+   * Ends step `index` once no further call joins it: Claude Code can only run a finished
+   * reply. Rows still running there are let go, or the call's answer would wait for them.
+   */
   private settleCalls(index: number) {
     clearTimeout(this.settle);
-    this.settle = setTimeout(() => this.close(index), callSettleMs);
+    this.settle = setTimeout(() => {
+      this.close(index);
+      this.overrun();
+    }, callSettleMs);
     this.settle.unref();
   }
 
@@ -559,7 +579,7 @@ export class StepRun {
     this.close(this.steps.length - 1);
     this.steps.push({ blocks: [], rows: [], closed: false, final: false });
     this.assign(index, this.steps.length - 1);
-    this.overrun(this.steps.length - 2);
+    this.overrun();
     this.awaitNext();
   }
 

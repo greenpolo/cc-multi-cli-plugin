@@ -4,6 +4,26 @@ Entries record changes when they were made, including superseded decisions.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for current direction and
 [README.md](README.md) for current capabilities.
 
+## 0.6.4 — 2026-12-31
+
+Gemini's questions show while a command runs, and unfinished tool rows no longer look finished
+
+- **A question Gemini asks no longer waits behind a running tool.** Since 0.6.3 a question
+  asked while a command still ran appeared only once the command ended, and a tool that
+  itself waited on the question could have held the turn. A row is now let go as soon as
+  Gemini calls a Claude Code tool, writes text or starts another tool, so what follows
+  shows at once (#109, #112). agy itself holds back its later text until a running command
+  ends; Multi cannot change that.
+- **A tool left running in the background has a grey dot** and says it is still running,
+  instead of looking like a finished write or read (#111).
+- **Reloaded rows keep how they ended.** A row that never confirmed its end says so again
+  after a reload or a resume, and Grok's rows keep their edit previews (#110).
+- **An invalid message from the mod is answered with an error** instead of ending the
+  gateway (#108).
+- **The line after an unfinished Gemini or Grok turn is written for you.** It now says the
+  last turn stopped before it finished and some actions may not have completed. Before, it
+  showed the instruction meant for the CLI, which still gets it.
+
 ## 0.6.3 — 2026-12-21
 
 Gemini tool rows show live, setup checks every provider, and compaction no longer loops on Gemini and Grok

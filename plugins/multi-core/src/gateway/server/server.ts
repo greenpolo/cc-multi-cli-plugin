@@ -970,7 +970,7 @@ export function createNativeGateway({
       const request = await readRequest(req);
       const { parsed } = request;
       if (url.pathname.startsWith('/multi/mod/')) {
-        return handleMod(req, res, url, parsed);
+        return await handleMod(req, res, url, parsed);
       }
       const { body, raw, followUp, answers, messages, deliverHandback, handbackKind } =
         displayRowsRemoved(url, request);
